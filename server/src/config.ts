@@ -19,6 +19,12 @@ export interface AppConfig {
   whisperUrl: string;
   // Pages on another origin that may call the API: the Vite dev server of `npm run dev`.
   devOrigins: string[];
+  // Sharing with another machine (scripts/share-windows.ps1): the names this PC answers to
+  // through Tailscale, where the browser version signs in. Empty: this PC only.
+  shareHosts: string[];
+  // The sync connector to other peers (sync.ts): its TLS port (0: off), the address peers use to
+  // reach this one, and how often it catches up with them.
+  sync: { port: number; address: string; intervalMs: number };
   // The built web app, served on the API's own port; null when there isn't one, as during
   // `npm run dev`, where Vite serves it instead.
   publicDir: string | null;
@@ -43,6 +49,15 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .split(",")
       .map((origin) => origin.trim())
       .filter(Boolean),
+    shareHosts: (env.SHARE_HOST ?? "")
+      .split(",")
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean),
+    sync: {
+      port: Number(env.SYNC_PORT || 8795),
+      address: env.SYNC_ADDRESS ?? "",
+      intervalMs: Number(env.SYNC_INTERVAL_MS || 2000),
+    },
     publicDir: existsSync(publicDir) ? publicDir : null,
   };
 }

@@ -1,0 +1,1316 @@
+{
+  "name": "Rust concepts — write the code",
+  "tests": [
+    {
+      "title": "01 · Ownership",
+      "description": "Goes with documentation/rust-concepts/01-ownership.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "question": "After `let b = a;` where `a` is a `String`, what can your code still do with `a`?",
+          "options": [
+            "Nothing: the compiler forbids any use of `a`",
+            "Read it, but not change it",
+            "Use it normally: both own the text",
+            "Use it until `b` is dropped"
+          ],
+          "answer": "Nothing: the compiler forbids any use of `a`",
+          "explanation": "The move hands ownership to `b`. The compiler rejects any later use of `a`, so the program can never free the text twice."
+        },
+        {
+          "question": "Which trait lets a type be duplicated on assignment instead of moved, like `i32`? (one word)",
+          "answer": [
+            "Copy"
+          ],
+          "explanation": "Small fixed-size types that own nothing on the heap implement `Copy`; `let y = x;` then copies."
+        },
+        {
+          "type": "code",
+          "question": "Write `make_greeting`: it takes ownership of a `name` and returns a new `String` `\"hi, <name>\"`.",
+          "language": "rust",
+          "starter": "fn make_greeting(name: String) -> String {\n    \n}",
+          "answer": [
+            "fn make_greeting(name: String) -> String {\n    format!(\"hi, {name}\")\n}",
+            "fn make_greeting(name: String) -> String {\n    format!(\"hi, {}\", name)\n}"
+          ],
+          "checks": [
+            "-> String",
+            "format!("
+          ],
+          "explanation": "The parameter owns `name`; `format!` builds a new `String`, which moves out to the caller. `name` is dropped when the function ends."
+        },
+        {
+          "type": "code",
+          "question": "Fix `main` so it compiles and prints the text twice, keeping `take(text: String)` as it is. Write the whole `main`.",
+          "language": "rust",
+          "starter": "fn main() {\n    let s = String::from(\"toy\");\n    take(s);\n    take(s);\n}",
+          "answer": [
+            "fn main() {\n    let s = String::from(\"toy\");\n    take(s.clone());\n    take(s);\n}"
+          ],
+          "checks": [
+            "s.clone()"
+          ],
+          "explanation": "The first call must not move `s`, so it gets a deep copy made with `.clone()`. The second call may then move `s` itself."
+        },
+        {
+          "type": "code",
+          "question": "Write `give_back`: it takes a `String`, appends `\"!\"`, and returns the same `String` (no clone).",
+          "language": "rust",
+          "starter": "fn give_back(mut s: String) -> String {\n    \n}",
+          "answer": [
+            "fn give_back(mut s: String) -> String {\n    s.push('!');\n    s\n}",
+            "fn give_back(mut s: String) -> String {\n    s.push_str(\"!\");\n    s\n}"
+          ],
+          "checks": [
+            "mut s: String",
+            "s\n}"
+          ],
+          "explanation": "Ownership moves in through the parameter and back out through the return value. `mut` on the parameter lets the function change the `String` it now owns."
+        },
+        {
+          "question": "When does the program free the heap text of a `String` owned by variable `b`?",
+          "options": [
+            "When `b`'s scope ends",
+            "When the garbage collector runs",
+            "When your code calls `free(b)`",
+            "When the program exits"
+          ],
+          "answer": "When `b`'s scope ends",
+          "explanation": "The compiler inserts a drop at the end of the owner's scope; the program runs it exactly once."
+        }
+      ]
+    },
+    {
+      "title": "02 · Borrowing and references",
+      "description": "Goes with documentation/rust-concepts/02-borrowing.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "question": "Which combination does the borrow checker allow at one moment? Choose all that apply.",
+          "options": [
+            "Three `&s` at once",
+            "One `&mut s` alone",
+            "One `&s` and one `&mut s`",
+            "Two `&mut s`"
+          ],
+          "answer": [
+            "Three `&s` at once",
+            "One `&mut s` alone"
+          ],
+          "explanation": "Many shared references, or exactly one mutable reference, never both."
+        },
+        {
+          "type": "code",
+          "question": "Write `count_vowels`: it borrows a `String` and returns how many of its characters are `a`, `e`, `i`, `o` or `u`.",
+          "language": "rust",
+          "starter": "fn count_vowels(text: &String) -> usize {\n    \n}",
+          "answer": [
+            "fn count_vowels(text: &String) -> usize {\n    text.chars().filter(|c| \"aeiou\".contains(*c)).count()\n}",
+            "fn count_vowels(text: &String) -> usize {\n    let mut n = 0;\n    for c in text.chars() {\n        if \"aeiou\".contains(c) {\n            n += 1;\n        }\n    }\n    n\n}"
+          ],
+          "checks": [
+            "&String"
+          ],
+          "explanation": "Taking `&String` borrows the text; the caller keeps ownership and can use it afterwards."
+        },
+        {
+          "type": "code",
+          "question": "Write `shout`: it takes a mutable reference to a `String` and turns the caller's text to upper case in place.",
+          "language": "rust",
+          "starter": "fn shout(text: &mut String) {\n    \n}",
+          "answer": [
+            "fn shout(text: &mut String) {\n    *text = text.to_uppercase();\n}"
+          ],
+          "checks": [
+            "&mut String",
+            "*text"
+          ],
+          "explanation": "`*text` reaches the caller's `String` and replaces it. The caller must pass `&mut s` from a `let mut s`."
+        },
+        {
+          "type": "code",
+          "question": "Reorder `main` so it compiles: the reference `first` must be used before `list` changes. Write the whole `main`.",
+          "language": "rust",
+          "starter": "fn main() {\n    let mut list = vec![1, 2, 3];\n    let first = &list[0];\n    list.push(4);\n    println!(\"{first}\");\n}",
+          "answer": [
+            "fn main() {\n    let mut list = vec![1, 2, 3];\n    let first = &list[0];\n    println!(\"{first}\");\n    list.push(4);\n}"
+          ],
+          "checks": [
+            "println!(\"{first}\");\n    list.push(4);"
+          ],
+          "explanation": "A borrow ends at its last use. Printing `first` before `push` ends the shared borrow, so the mutable borrow for `push` is allowed."
+        },
+        {
+          "type": "code",
+          "question": "Write `add_one_to_all`: it takes `&mut Vec<i32>` and adds 1 to every number in the caller's vector.",
+          "language": "rust",
+          "starter": "fn add_one_to_all(items: &mut Vec<i32>) {\n    \n}",
+          "answer": [
+            "fn add_one_to_all(items: &mut Vec<i32>) {\n    for x in items.iter_mut() {\n        *x += 1;\n    }\n}",
+            "fn add_one_to_all(items: &mut Vec<i32>) {\n    for x in items {\n        *x += 1;\n    }\n}"
+          ],
+          "checks": [
+            "*x += 1"
+          ],
+          "explanation": "`iter_mut()` hands out `&mut i32` references; `*x` reaches each number so `+= 1` changes it in place."
+        },
+        {
+          "question": "A reference to memory the program has already freed is called a ___ reference. (one word)",
+          "answer": [
+            "dangling"
+          ],
+          "explanation": "The compiler refuses any code where a reference could outlive the value it points to."
+        }
+      ]
+    },
+    {
+      "title": "03 · Strings and slices",
+      "description": "Goes with documentation/rust-concepts/03-strings-and-slices.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "question": "`\"olá\".len()` returns 4. Why?",
+          "options": [
+            "`len` counts bytes, and `á` takes 2 bytes in UTF-8",
+            "`len` counts characters plus a hidden end marker",
+            "Rust stores every character in 2 bytes",
+            "The accent is a separate character"
+          ],
+          "answer": "`len` counts bytes, and `á` takes 2 bytes in UTF-8",
+          "explanation": "Use `chars().count()` for characters."
+        },
+        {
+          "type": "code",
+          "question": "Write `initials`: it borrows a full name like `\"Ana Maria Silva\"` and returns its initials as a `String`, like `\"AMS\"`.",
+          "language": "rust",
+          "starter": "fn initials(name: &str) -> String {\n    \n}",
+          "answer": [
+            "fn initials(name: &str) -> String {\n    name.split_whitespace().filter_map(|w| w.chars().next()).collect()\n}",
+            "fn initials(name: &str) -> String {\n    let mut out = String::new();\n    for word in name.split_whitespace() {\n        if let Some(c) = word.chars().next() {\n            out.push(c);\n        }\n    }\n    out\n}"
+          ],
+          "checks": [
+            "&str"
+          ],
+          "explanation": "Each word's first character comes from `chars().next()`; `collect` gathers chars into a `String`. Taking `&str` accepts both literals and borrowed `String`s."
+        },
+        {
+          "type": "code",
+          "question": "Write `last_word`: it returns a slice of `text` holding everything after the last space, or the whole text if there is none.",
+          "language": "rust",
+          "starter": "fn last_word(text: &str) -> &str {\n    \n}",
+          "answer": [
+            "fn last_word(text: &str) -> &str {\n    match text.rfind(' ') {\n        Some(i) => &text[i + 1..],\n        None => text,\n    }\n}",
+            "fn last_word(text: &str) -> &str {\n    text.rsplit(' ').next().unwrap_or(text)\n}"
+          ],
+          "checks": [
+            "-> &str"
+          ],
+          "explanation": "`rfind` returns the byte index of the last space; slicing after it copies nothing. Lifetime elision ties the result to `text`."
+        },
+        {
+          "type": "code",
+          "question": "Write `middle`: it takes a slice of numbers and returns a slice without the first and last items (empty if there are fewer than 3).",
+          "language": "rust",
+          "starter": "fn middle(items: &[i32]) -> &[i32] {\n    \n}",
+          "answer": [
+            "fn middle(items: &[i32]) -> &[i32] {\n    if items.len() < 3 {\n        return &[];\n    }\n    &items[1..items.len() - 1]\n}"
+          ],
+          "checks": [
+            "&[i32]"
+          ],
+          "explanation": "A range slice `&items[1..len - 1]` is a view into the same memory. An empty slice literal `&[]` covers short inputs."
+        },
+        {
+          "type": "code",
+          "question": "Write `exclaim`: it borrows text and returns a new owned `String` with `\"!\"` added at the end.",
+          "language": "rust",
+          "starter": "fn exclaim(text: &str) -> String {\n    \n}",
+          "answer": [
+            "fn exclaim(text: &str) -> String {\n    format!(\"{text}!\")\n}",
+            "fn exclaim(text: &str) -> String {\n    let mut s = text.to_string();\n    s.push('!');\n    s\n}"
+          ],
+          "checks": [
+            "-> String"
+          ],
+          "explanation": "The function only reads its input (`&str`) but must return owned text, so it builds a new `String`."
+        },
+        {
+          "question": "Which method walks a `&str` one character at a time? Write the method call, like `x.method()`.",
+          "answer": [
+            "chars()",
+            ".chars()",
+            "text.chars()",
+            "s.chars()"
+          ],
+          "explanation": "`chars()` yields each `char`; `char_indices()` also gives each one's starting byte."
+        }
+      ]
+    },
+    {
+      "title": "04 · Structs and methods",
+      "description": "Goes with documentation/rust-concepts/04-structs-and-methods.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Define a struct `Book` with a `title: String` and `pages: u32`, and an associated function `new(title: &str, pages: u32) -> Self`.",
+          "language": "rust",
+          "starter": "struct Book {\n    \n}\n\nimpl Book {\n    \n}",
+          "answer": [
+            "struct Book {\n    title: String,\n    pages: u32,\n}\n\nimpl Book {\n    fn new(title: &str, pages: u32) -> Self {\n        Book { title: title.to_string(), pages }\n    }\n}",
+            "struct Book {\n    title: String,\n    pages: u32,\n}\n\nimpl Book {\n    fn new(title: &str, pages: u32) -> Self {\n        Self { title: String::from(title), pages }\n    }\n}"
+          ],
+          "checks": [
+            "title: String",
+            "pages: u32",
+            "fn new(title: &str, pages: u32) -> Self"
+          ],
+          "explanation": "`new` has no `self`, so callers write `Book::new(...)`. The field init shorthand `pages` works because the variable and the field share name and type."
+        },
+        {
+          "type": "code",
+          "question": "Add a method `is_long` to `Book` that returns `true` when the book has more than 300 pages. Write the `impl` block.",
+          "language": "rust",
+          "starter": "impl Book {\n    \n}",
+          "answer": [
+            "impl Book {\n    fn is_long(&self) -> bool {\n        self.pages > 300\n    }\n}"
+          ],
+          "checks": [
+            "&self",
+            "-> bool"
+          ],
+          "explanation": "A method that only reads fields takes `&self`."
+        },
+        {
+          "type": "code",
+          "question": "Add a method `read` to `Book` that subtracts `n` pages from `pages` (never going below 0). Write the `impl` block.",
+          "language": "rust",
+          "starter": "impl Book {\n    \n}",
+          "answer": [
+            "impl Book {\n    fn read(&mut self, n: u32) {\n        self.pages = self.pages.saturating_sub(n);\n    }\n}",
+            "impl Book {\n    fn read(&mut self, n: u32) {\n        if n >= self.pages {\n            self.pages = 0;\n        } else {\n            self.pages -= n;\n        }\n    }\n}"
+          ],
+          "checks": [
+            "&mut self"
+          ],
+          "explanation": "Changing a field needs `&mut self`. `saturating_sub` stops at 0 instead of overflowing."
+        },
+        {
+          "type": "code",
+          "question": "Define a tuple struct `Celsius(f64)` and a method `to_fahrenheit(&self) -> f64` (F = C × 9 / 5 + 32).",
+          "language": "rust",
+          "starter": "struct Celsius(f64);\n\nimpl Celsius {\n    \n}",
+          "answer": [
+            "struct Celsius(f64);\n\nimpl Celsius {\n    fn to_fahrenheit(&self) -> f64 {\n        self.0 * 9.0 / 5.0 + 32.0\n    }\n}"
+          ],
+          "checks": [
+            "self.0"
+          ],
+          "explanation": "A tuple struct's field has no name; `.0` reads it. Wrapping `f64` in its own type stops the compiler from mixing Celsius with other numbers."
+        },
+        {
+          "question": "A method takes `self` (not `&self`). What happens to the value it is called on?",
+          "options": [
+            "It moves into the method; the caller can't use it afterwards",
+            "It is copied automatically",
+            "It is borrowed until the method returns",
+            "It becomes read-only"
+          ],
+          "answer": "It moves into the method; the caller can't use it afterwards",
+          "explanation": "Plain `self` takes ownership: such methods use the value up, or turn it into something else."
+        },
+        {
+          "question": "Which attribute lets `{:?}` print your struct? Write it exactly.",
+          "answer": [
+            "#[derive(Debug)]"
+          ],
+          "explanation": "`derive` asks the compiler to write the `Debug` implementation for you."
+        }
+      ]
+    },
+    {
+      "title": "05 · Enums and pattern matching",
+      "description": "Goes with documentation/rust-concepts/05-enums-and-matching.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Define `enum Shape { Circle(f64), Rect { w: f64, h: f64 } }` and write `area(&self) -> f64` with a `match` (use 3.14 for π).",
+          "language": "rust",
+          "starter": "enum Shape {\n    \n}\n\nimpl Shape {\n    fn area(&self) -> f64 {\n        \n    }\n}",
+          "answer": [
+            "enum Shape {\n    Circle(f64),\n    Rect { w: f64, h: f64 },\n}\n\nimpl Shape {\n    fn area(&self) -> f64 {\n        match self {\n            Shape::Circle(r) => 3.14 * r * r,\n            Shape::Rect { w, h } => w * h,\n        }\n    }\n}"
+          ],
+          "checks": [
+            "match self",
+            "Shape::Circle(r)",
+            "Shape::Rect { w, h }"
+          ],
+          "explanation": "Each arm binds the variant's data. Matching on `&self`, the bound values are references; arithmetic accepts them as they are."
+        },
+        {
+          "type": "code",
+          "question": "Write `describe(n: i32) -> &'static str` returning `\"zero\"`, `\"small\"` for 1 to 9, `\"negative\"` below 0, and `\"big\"` otherwise, with one `match`.",
+          "language": "rust",
+          "starter": "fn describe(n: i32) -> &'static str {\n    match n {\n        \n    }\n}",
+          "answer": [
+            "fn describe(n: i32) -> &'static str {\n    match n {\n        0 => \"zero\",\n        1..=9 => \"small\",\n        x if x < 0 => \"negative\",\n        _ => \"big\",\n    }\n}",
+            "fn describe(n: i32) -> &'static str {\n    match n {\n        0 => \"zero\",\n        1..=9 => \"small\",\n        i32::MIN..=-1 => \"negative\",\n        _ => \"big\",\n    }\n}"
+          ],
+          "checks": [
+            "1..=9",
+            "_ =>"
+          ],
+          "explanation": "Ranges, guards and the catch-all `_` make the `match` exhaustive."
+        },
+        {
+          "type": "code",
+          "question": "Using `if let`, write `cents(c: &Coin) -> u32` that returns the value of a `Coin::Cents(n)` and 0 for anything else.",
+          "language": "rust",
+          "starter": "fn cents(c: &Coin) -> u32 {\n    \n}",
+          "answer": [
+            "fn cents(c: &Coin) -> u32 {\n    if let Coin::Cents(n) = c {\n        *n\n    } else {\n        0\n    }\n}"
+          ],
+          "checks": [
+            "if let Coin::Cents(n) = c"
+          ],
+          "explanation": "`if let` handles one variant; `*n` reads the number through the reference."
+        },
+        {
+          "type": "code",
+          "question": "Using `let else`, write `first_even(v: &[i32]) -> i32`: it returns the first even number, or -1 if none (use `iter().find`).",
+          "language": "rust",
+          "starter": "fn first_even(v: &[i32]) -> i32 {\n    \n}",
+          "answer": [
+            "fn first_even(v: &[i32]) -> i32 {\n    let Some(n) = v.iter().find(|x| *x % 2 == 0) else {\n        return -1;\n    };\n    *n\n}",
+            "fn first_even(v: &[i32]) -> i32 {\n    let Some(&n) = v.iter().find(|x| **x % 2 == 0) else {\n        return -1;\n    };\n    n\n}"
+          ],
+          "checks": [
+            "let Some(n) =",
+            "else {"
+          ],
+          "explanation": "`let else` binds on success; its `else` block must leave the function."
+        },
+        {
+          "question": "Why does the compiler reject a `match` that lists only two of an enum's three variants?",
+          "options": [
+            "A `match` must be exhaustive: every possible value needs an arm",
+            "Enums need a default arm in every `match`",
+            "Only `if let` may skip variants, by design of the borrow checker",
+            "It doesn't: the third variant panics at run time"
+          ],
+          "answer": "A `match` must be exhaustive: every possible value needs an arm",
+          "explanation": "The compiler checks exhaustiveness at build time, so a new variant can't be silently forgotten."
+        },
+        {
+          "question": "Which pattern matches any value and binds nothing? (one character)",
+          "answer": [
+            "_"
+          ],
+          "explanation": "`_` is the catch-all; use it only when every remaining case really does the same thing."
+        }
+      ]
+    },
+    {
+      "title": "06 · Option, Result and ?",
+      "description": "Goes with documentation/rust-concepts/06-option-result.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `parse_pair(\"3,4\") -> Result<(i32, i32), String>` using `split_once`, `?` and `map_err`. Errors: `\"no comma\"` or `\"bad number\"`.",
+          "language": "rust",
+          "starter": "fn parse_pair(text: &str) -> Result<(i32, i32), String> {\n    \n}",
+          "answer": [
+            "fn parse_pair(text: &str) -> Result<(i32, i32), String> {\n    let (a, b) = text.split_once(',').ok_or(\"no comma\".to_string())?;\n    let a: i32 = a.trim().parse().map_err(|_| \"bad number\".to_string())?;\n    let b: i32 = b.trim().parse().map_err(|_| \"bad number\".to_string())?;\n    Ok((a, b))\n}"
+          ],
+          "checks": [
+            "?",
+            "map_err",
+            "Ok((a, b))"
+          ],
+          "explanation": "`ok_or` turns the `Option` from `split_once` into a `Result`; `map_err` converts the parse error; `?` passes either up."
+        },
+        {
+          "type": "code",
+          "question": "Write `average(v: &[f64]) -> Option<f64>`: `None` for an empty slice, otherwise the mean.",
+          "language": "rust",
+          "starter": "fn average(v: &[f64]) -> Option<f64> {\n    \n}",
+          "answer": [
+            "fn average(v: &[f64]) -> Option<f64> {\n    if v.is_empty() {\n        return None;\n    }\n    Some(v.iter().sum::<f64>() / v.len() as f64)\n}"
+          ],
+          "checks": [
+            "None",
+            "Some("
+          ],
+          "explanation": "Returning `Option` forces callers to handle the empty case; `as f64` converts the count."
+        },
+        {
+          "type": "code",
+          "question": "Write `first_char_upper(s: &str) -> Option<char>` using `?` on `chars().next()`, returning the first character in upper case.",
+          "language": "rust",
+          "starter": "fn first_char_upper(s: &str) -> Option<char> {\n    \n}",
+          "answer": [
+            "fn first_char_upper(s: &str) -> Option<char> {\n    let c = s.chars().next()?;\n    Some(c.to_ascii_uppercase())\n}",
+            "fn first_char_upper(s: &str) -> Option<char> {\n    let c = s.chars().next()?;\n    c.to_uppercase().next()\n}"
+          ],
+          "checks": [
+            "?"
+          ],
+          "explanation": "Inside a function that returns `Option`, `?` on `None` returns `None` at once."
+        },
+        {
+          "type": "code",
+          "question": "Define `enum AppError { Missing, Invalid(String) }` with `#[derive(Debug, PartialEq)]`, and `impl From<std::num::ParseIntError> for AppError` mapping to `Invalid(e.to_string())`.",
+          "language": "rust",
+          "starter": "#[derive(Debug, PartialEq)]\nenum AppError {\n    \n}\n\nimpl From<std::num::ParseIntError> for AppError {\n    \n}",
+          "answer": [
+            "#[derive(Debug, PartialEq)]\nenum AppError {\n    Missing,\n    Invalid(String),\n}\n\nimpl From<std::num::ParseIntError> for AppError {\n    fn from(e: std::num::ParseIntError) -> Self {\n        AppError::Invalid(e.to_string())\n    }\n}"
+          ],
+          "checks": [
+            "fn from(e: std::num::ParseIntError) -> Self"
+          ],
+          "explanation": "With `From` in place, `?` converts a `ParseIntError` into `AppError` by itself."
+        },
+        {
+          "question": "Where is `unwrap()` an acceptable choice? Choose all that apply.",
+          "options": [
+            "In a test",
+            "Where a `None` would mean a bug in your own code",
+            "On text the user typed",
+            "On a file that may be missing"
+          ],
+          "answer": [
+            "In a test",
+            "Where a `None` would mean a bug in your own code"
+          ],
+          "explanation": "`unwrap` panics on failure; normal failures (user input, files) deserve `match`, `?` or `unwrap_or`."
+        },
+        {
+          "question": "Which operator returns the error from the current function, or gives the value on success? (one character)",
+          "answer": [
+            "?"
+          ],
+          "explanation": "It works on `Result` and `Option` inside functions that return them."
+        }
+      ]
+    },
+    {
+      "title": "07 · Traits",
+      "description": "Goes with documentation/rust-concepts/07-traits.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Define `trait Describe { fn name(&self) -> String; fn describe(&self) -> String { ... } }` where the default `describe` returns `\"This is <name>\"`.",
+          "language": "rust",
+          "starter": "trait Describe {\n    \n}",
+          "answer": [
+            "trait Describe {\n    fn name(&self) -> String;\n    fn describe(&self) -> String {\n        format!(\"This is {}\", self.name())\n    }\n}"
+          ],
+          "checks": [
+            "fn name(&self) -> String;",
+            "self.name()"
+          ],
+          "explanation": "A required method has no body; a default method may call it, and implementors get the default for free."
+        },
+        {
+          "type": "code",
+          "question": "Implement `Display` for `struct Point { x: i32, y: i32 }` so that `format!(\"{}\", p)` gives `\"(x, y)\"`, like `\"(3, -1)\"`.",
+          "language": "rust",
+          "starter": "use std::fmt;\n\nimpl fmt::Display for Point {\n    \n}",
+          "answer": [
+            "use std::fmt;\n\nimpl fmt::Display for Point {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n        write!(f, \"({}, {})\", self.x, self.y)\n    }\n}",
+            "use std::fmt;\n\nimpl fmt::Display for Point {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        write!(f, \"({}, {})\", self.x, self.y)\n    }\n}"
+          ],
+          "checks": [
+            "fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result",
+            "write!(f,"
+          ],
+          "explanation": "`write!` writes into the formatter and returns the `fmt::Result` that `fmt` must return. `to_string` comes for free."
+        },
+        {
+          "type": "code",
+          "question": "Write `loudest(a: &impl Speak, b: &impl Speak) -> String` returning whichever `speak()` result is longer (`a` on a tie).",
+          "language": "rust",
+          "starter": "fn loudest(a: &impl Speak, b: &impl Speak) -> String {\n    \n}",
+          "answer": [
+            "fn loudest(a: &impl Speak, b: &impl Speak) -> String {\n    let (x, y) = (a.speak(), b.speak());\n    if y.len() > x.len() { y } else { x }\n}"
+          ],
+          "checks": [
+            "&impl Speak"
+          ],
+          "explanation": "`&impl Speak` accepts any type with the trait; the two parameters may even be different types."
+        },
+        {
+          "type": "code",
+          "question": "Implement `From<(i32, i32)>` for `struct Point { x: i32, y: i32 }`, so that `Point::from((1, 2))` and `(1, 2).into()` work.",
+          "language": "rust",
+          "starter": "impl From<(i32, i32)> for Point {\n    \n}",
+          "answer": [
+            "impl From<(i32, i32)> for Point {\n    fn from((x, y): (i32, i32)) -> Self {\n        Point { x, y }\n    }\n}",
+            "impl From<(i32, i32)> for Point {\n    fn from(t: (i32, i32)) -> Self {\n        Point { x: t.0, y: t.1 }\n    }\n}"
+          ],
+          "checks": [
+            "impl From<(i32, i32)> for Point"
+          ],
+          "explanation": "`From` gives `into()` for free, through a blanket implementation in the standard library."
+        },
+        {
+          "question": "Your crate wants `impl std::fmt::Display for Vec<String>`. What does the compiler say?",
+          "options": [
+            "It refuses: the orphan rule needs your crate to own the trait or the type",
+            "It accepts it for your crate only",
+            "It accepts it if you add `#[derive(Display)]`",
+            "It refuses: `Vec` can never be printed"
+          ],
+          "answer": "It refuses: the orphan rule needs your crate to own the trait or the type",
+          "explanation": "Wrap the `Vec` in your own newtype, `struct Names(Vec<String>);`, and implement `Display` for that."
+        },
+        {
+          "question": "Which trait gives `{}` printing and `.to_string()`? (one word)",
+          "answer": [
+            "Display",
+            "fmt::Display",
+            "std::fmt::Display"
+          ],
+          "explanation": "Unlike `Debug`, `Display` has no derive: you decide how your type looks to a person."
+        }
+      ]
+    },
+    {
+      "title": "08 · Generics",
+      "description": "Goes with documentation/rust-concepts/08-generics.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `smallest<T: PartialOrd + Copy>(items: &[T]) -> Option<T>`: `None` for an empty slice.",
+          "language": "rust",
+          "starter": "fn smallest<T: PartialOrd + Copy>(items: &[T]) -> Option<T> {\n    \n}",
+          "answer": [
+            "fn smallest<T: PartialOrd + Copy>(items: &[T]) -> Option<T> {\n    let mut best = *items.first()?;\n    for &x in items {\n        if x < best {\n            best = x;\n        }\n    }\n    Some(best)\n}"
+          ],
+          "checks": [
+            "<T: PartialOrd + Copy>",
+            "Option<T>"
+          ],
+          "explanation": "The bounds allow `<` and copying items out; `first()?` handles the empty slice."
+        },
+        {
+          "type": "code",
+          "question": "Define `struct Stack<T> { items: Vec<T> }` with `new()`, `push(&mut self, x: T)` and `pop(&mut self) -> Option<T>`.",
+          "language": "rust",
+          "starter": "struct Stack<T> {\n    items: Vec<T>,\n}\n\nimpl<T> Stack<T> {\n    \n}",
+          "answer": [
+            "struct Stack<T> {\n    items: Vec<T>,\n}\n\nimpl<T> Stack<T> {\n    fn new() -> Self {\n        Stack { items: Vec::new() }\n    }\n    fn push(&mut self, x: T) {\n        self.items.push(x);\n    }\n    fn pop(&mut self) -> Option<T> {\n        self.items.pop()\n    }\n}"
+          ],
+          "checks": [
+            "impl<T> Stack<T>",
+            "fn pop(&mut self) -> Option<T>"
+          ],
+          "explanation": "No bounds are needed: the stack only stores and moves values."
+        },
+        {
+          "type": "code",
+          "question": "Write `print_all<T>(items: &[T]) -> String` that joins every item's `Display` form with `\", \"`, using a `where` clause for the bound.",
+          "language": "rust",
+          "starter": "fn print_all<T>(items: &[T]) -> String\nwhere\n    \n{\n    \n}",
+          "answer": [
+            "fn print_all<T>(items: &[T]) -> String\nwhere\n    T: std::fmt::Display,\n{\n    items.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(\", \")\n}"
+          ],
+          "checks": [
+            "where",
+            "T: std::fmt::Display"
+          ],
+          "explanation": "`where` puts the bound after the signature; `Display` gives `to_string`."
+        },
+        {
+          "type": "code",
+          "question": "Implement `Iterator` for `struct Evens { next: u32, end: u32 }`, yielding even numbers from `next` (an even start) up to but not including `end`.",
+          "language": "rust",
+          "starter": "impl Iterator for Evens {\n    \n}",
+          "answer": [
+            "impl Iterator for Evens {\n    type Item = u32;\n    fn next(&mut self) -> Option<u32> {\n        if self.next >= self.end {\n            return None;\n        }\n        let current = self.next;\n        self.next += 2;\n        Some(current)\n    }\n}",
+            "impl Iterator for Evens {\n    type Item = u32;\n    fn next(&mut self) -> Option<Self::Item> {\n        if self.next >= self.end {\n            return None;\n        }\n        let current = self.next;\n        self.next += 2;\n        Some(current)\n    }\n}"
+          ],
+          "checks": [
+            "type Item = u32;",
+            "fn next(&mut self) -> Option<u32>"
+          ],
+          "explanation": "`Item` is an associated type: the implementation picks it once."
+        },
+        {
+          "question": "What does the compiler do with `fn f<T>(x: T)` called with an `i32` and with a `String`?",
+          "options": [
+            "Builds two specialised copies of `f`, one per type",
+            "Builds one copy that checks the type at run time",
+            "Converts both arguments to a common type",
+            "Refuses: one function can't take two types"
+          ],
+          "answer": "Builds two specialised copies of `f`, one per type",
+          "explanation": "Monomorphization: fast at run time, at the cost of build time and program size."
+        },
+        {
+          "question": "In `T: PartialOrd + Copy`, what is the part after the colon called? (two words)",
+          "answer": [
+            "trait bound",
+            "trait bounds",
+            "a trait bound"
+          ],
+          "explanation": "A trait bound limits which types `T` may be, and so which abilities generic code may use."
+        }
+      ]
+    },
+    {
+      "title": "09 · Closures and iterators",
+      "description": "Goes with documentation/rust-concepts/09-closures-and-iterators.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `squares_of_odds(v: &[i32]) -> Vec<i32>` with one iterator chain: keep the odd numbers, square them.",
+          "language": "rust",
+          "starter": "fn squares_of_odds(v: &[i32]) -> Vec<i32> {\n    \n}",
+          "answer": [
+            "fn squares_of_odds(v: &[i32]) -> Vec<i32> {\n    v.iter().filter(|x| *x % 2 != 0).map(|x| x * x).collect()\n}",
+            "fn squares_of_odds(v: &[i32]) -> Vec<i32> {\n    v.iter().filter(|&&x| x % 2 != 0).map(|&x| x * x).collect()\n}"
+          ],
+          "checks": [
+            ".filter(",
+            ".map(",
+            ".collect()"
+          ],
+          "explanation": "Adapters build a lazy chain; `collect` pulls it and builds the `Vec`."
+        },
+        {
+          "type": "code",
+          "question": "Write `make_counter() -> impl FnMut() -> u32`: each call returns 1, 2, 3, …",
+          "language": "rust",
+          "starter": "fn make_counter() -> impl FnMut() -> u32 {\n    \n}",
+          "answer": [
+            "fn make_counter() -> impl FnMut() -> u32 {\n    let mut n = 0;\n    move || {\n        n += 1;\n        n\n    }\n}"
+          ],
+          "checks": [
+            "move ||",
+            "n += 1"
+          ],
+          "explanation": "`move` makes the closure own `n`; changing it makes the closure `FnMut`."
+        },
+        {
+          "type": "code",
+          "question": "Write `longest_word(text: &str) -> Option<&str>` with `split_whitespace` and `max_by_key`.",
+          "language": "rust",
+          "starter": "fn longest_word(text: &str) -> Option<&str> {\n    \n}",
+          "answer": [
+            "fn longest_word(text: &str) -> Option<&str> {\n    text.split_whitespace().max_by_key(|w| w.len())\n}"
+          ],
+          "checks": [
+            "max_by_key"
+          ],
+          "explanation": "`max_by_key` is a consumer: it pulls every word and keeps the one with the biggest key (the last one on a tie)."
+        },
+        {
+          "type": "code",
+          "question": "Write `word_lengths(text: &str) -> Vec<(String, usize)>` pairing each word with its length, in order.",
+          "language": "rust",
+          "starter": "fn word_lengths(text: &str) -> Vec<(String, usize)> {\n    \n}",
+          "answer": [
+            "fn word_lengths(text: &str) -> Vec<(String, usize)> {\n    text.split_whitespace().map(|w| (w.to_string(), w.len())).collect()\n}"
+          ],
+          "checks": [
+            ".map(|w| (w.to_string(), w.len()))"
+          ],
+          "explanation": "A closure can build a tuple per item; `collect` infers the `Vec` from the return type."
+        },
+        {
+          "question": "Which closure is `FnOnce` but not `FnMut`?",
+          "options": [
+            "`move || drop(text)` where `text` is a `String`",
+            "`|| count += 1`",
+            "`|x| x + 1`",
+            "`|| println!(\"{name}\")`"
+          ],
+          "answer": "`move || drop(text)` where `text` is a `String`",
+          "explanation": "It gives a captured value away, so it can run only once."
+        },
+        {
+          "question": "What does an iterator chain do before a consumer like `collect` pulls it? (one word: it is …)",
+          "answer": [
+            "lazy",
+            "nothing"
+          ],
+          "explanation": "Adapters only describe the work; a consumer drives it."
+        }
+      ]
+    },
+    {
+      "title": "10 · Modules, Cargo and tests",
+      "description": "Goes with documentation/rust-concepts/10-modules-cargo-tests.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write a module `temperature` with a public function `to_kelvin(c: f64) -> f64` (K = C + 273.15) and a private helper it uses, `offset() -> f64`.",
+          "language": "rust",
+          "starter": "mod temperature {\n    \n}",
+          "answer": [
+            "mod temperature {\n    fn offset() -> f64 {\n        273.15\n    }\n\n    pub fn to_kelvin(c: f64) -> f64 {\n        c + offset()\n    }\n}"
+          ],
+          "checks": [
+            "mod temperature",
+            "pub fn to_kelvin(c: f64) -> f64"
+          ],
+          "explanation": "Items are private by default; `pub` exposes only what callers need."
+        },
+        {
+          "type": "code",
+          "question": "Write a test module for `fn double(x: i32) -> i32` with one `#[test]` function `doubles` that checks `double(4) == 8` with `assert_eq!`.",
+          "language": "rust",
+          "starter": "#[cfg(test)]\nmod tests {\n    \n}",
+          "answer": [
+            "#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn doubles() {\n        assert_eq!(double(4), 8);\n    }\n}"
+          ],
+          "checks": [
+            "use super::*;",
+            "#[test]",
+            "assert_eq!(double(4), 8);"
+          ],
+          "explanation": "`#[cfg(test)]` compiles the module only for `cargo test`; `use super::*` brings `double` in."
+        },
+        {
+          "type": "code",
+          "question": "Write a public struct `Wallet` whose `balance: u64` field stays private, with `pub fn new() -> Wallet` and `pub fn deposit(&mut self, n: u64)`, inside `mod bank`.",
+          "language": "rust",
+          "starter": "mod bank {\n    \n}",
+          "answer": [
+            "mod bank {\n    pub struct Wallet {\n        balance: u64,\n    }\n\n    impl Wallet {\n        pub fn new() -> Wallet {\n            Wallet { balance: 0 }\n        }\n        pub fn deposit(&mut self, n: u64) {\n            self.balance += n;\n        }\n        pub fn balance(&self) -> u64 {\n            self.balance\n        }\n    }\n}"
+          ],
+          "checks": [
+            "pub struct Wallet",
+            "balance: u64",
+            "pub fn deposit(&mut self, n: u64)"
+          ],
+          "explanation": "A private field means outside code can only change the balance through `deposit`, so its rules always hold. (The model solution also adds a `balance` getter.)"
+        },
+        {
+          "question": "Which command adds the `rand` library to your project?",
+          "options": [
+            "`cargo add rand`",
+            "`cargo install rand`",
+            "`rustup add rand`",
+            "`cargo new rand`"
+          ],
+          "answer": "`cargo add rand`",
+          "explanation": "Cargo writes it under `[dependencies]` in `Cargo.toml`; the next build downloads it. `cargo install` installs command-line programs instead."
+        },
+        {
+          "question": "You create `src/helpers.rs`, but its code never compiles and you get no error. Why?",
+          "options": [
+            "No `mod helpers;` line includes it",
+            "Its functions aren't `pub`",
+            "Cargo only compiles `main.rs`",
+            "It needs `#[cfg(test)]`"
+          ],
+          "answer": "No `mod helpers;` line includes it",
+          "explanation": "Only a `mod` line in the parent file brings a module file into the crate."
+        },
+        {
+          "question": "Which file records the exact dependency versions a build used? (file name)",
+          "answer": [
+            "Cargo.lock"
+          ],
+          "explanation": "`Cargo.toml` lists what you asked for; `Cargo.lock` pins what was chosen, until `cargo update`."
+        }
+      ]
+    },
+    {
+      "title": "11 · Lifetimes",
+      "description": "Goes with documentation/rust-concepts/11-lifetimes.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Add lifetime annotations so `shorter` compiles: it returns whichever of two `&str` is shorter (the first on a tie).",
+          "language": "rust",
+          "starter": "fn shorter(a: &str, b: &str) -> &str {\n    if b.len() < a.len() { b } else { a }\n}",
+          "answer": [
+            "fn shorter<'a>(a: &'a str, b: &'a str) -> &'a str {\n    if b.len() < a.len() { b } else { a }\n}"
+          ],
+          "checks": [
+            "<'a>",
+            "-> &'a str"
+          ],
+          "explanation": "Two reference inputs: the elision rules can't tell where the result comes from, so `'a` links both inputs to it."
+        },
+        {
+          "type": "code",
+          "question": "Write `struct Excerpt<'a> { part: &'a str }` and a function `first_sentence(text: &str) -> Excerpt` that keeps everything up to the first `.`.",
+          "language": "rust",
+          "starter": "struct Excerpt<'a> {\n    \n}\n\nfn first_sentence(text: &str) -> Excerpt {\n    \n}",
+          "answer": [
+            "struct Excerpt<'a> {\n    part: &'a str,\n}\n\nfn first_sentence(text: &str) -> Excerpt<'_> {\n    let part = text.split('.').next().unwrap_or(text);\n    Excerpt { part }\n}",
+            "struct Excerpt<'a> {\n    part: &'a str,\n}\n\nfn first_sentence<'a>(text: &'a str) -> Excerpt<'a> {\n    let part = text.split('.').next().unwrap_or(text);\n    Excerpt { part }\n}"
+          ],
+          "checks": [
+            "struct Excerpt<'a>",
+            "part: &'a str"
+          ],
+          "explanation": "A struct holding a reference needs a lifetime parameter. In `Excerpt<'_>`, the elided lifetime comes from `text` (one reference input)."
+        },
+        {
+          "type": "code",
+          "question": "Write `pick_first<'a, 'b>(x: &'a str, _y: &'b str) -> &'a str` so that the result is tied to `x` only.",
+          "language": "rust",
+          "starter": "fn pick_first<'a, 'b>(x: &'a str, _y: &'b str) -> &'a str {\n    \n}",
+          "answer": [
+            "fn pick_first<'a, 'b>(x: &'a str, _y: &'b str) -> &'a str {\n    x\n}"
+          ],
+          "checks": [
+            "-> &'a str"
+          ],
+          "explanation": "Separate names let `y` die sooner: the result only borrows from `x`."
+        },
+        {
+          "type": "code",
+          "question": "Fix `get` so it compiles by returning an owned value instead of a reference to a local. Write the whole function.",
+          "language": "rust",
+          "starter": "fn get() -> &'static str {\n    let s = String::from(\"made here\");\n    &s\n}",
+          "answer": [
+            "fn get() -> String {\n    let s = String::from(\"made here\");\n    s\n}",
+            "fn get() -> String {\n    String::from(\"made here\")\n}"
+          ],
+          "checks": [
+            "-> String"
+          ],
+          "explanation": "No lifetime can make a reference to a local valid after the function returns; returning the `String` moves it out."
+        },
+        {
+          "question": "What do lifetime annotations like `'a` change at run time?",
+          "options": [
+            "Nothing: they only tell the compiler which borrows are linked",
+            "They extend how long the data lives",
+            "They make the program free the data later",
+            "They add a run-time check"
+          ],
+          "answer": "Nothing: they only tell the compiler which borrows are linked",
+          "explanation": "They are labels for the borrow checker, which works at build time."
+        },
+        {
+          "question": "Which lifetime means \"valid for the whole run\", like string literals? Write it with its apostrophe.",
+          "answer": [
+            "'static"
+          ],
+          "explanation": "String literals live inside the program file, so they are `&'static str`."
+        }
+      ]
+    },
+    {
+      "title": "12 · Smart pointers",
+      "description": "Goes with documentation/rust-concepts/12-smart-pointers.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Define a recursive `enum Tree { Leaf(i32), Node(Box<Tree>, Box<Tree>) }` and `fn total(t: &Tree) -> i32` summing all leaves.",
+          "language": "rust",
+          "starter": "enum Tree {\n    \n}\n\nfn total(t: &Tree) -> i32 {\n    \n}",
+          "answer": [
+            "enum Tree {\n    Leaf(i32),\n    Node(Box<Tree>, Box<Tree>),\n}\n\nfn total(t: &Tree) -> i32 {\n    match t {\n        Tree::Leaf(n) => *n,\n        Tree::Node(l, r) => total(l) + total(r),\n    }\n}"
+          ],
+          "checks": [
+            "Node(Box<Tree>, Box<Tree>)"
+          ],
+          "explanation": "`Box` gives the recursive type a known size; `&Box<Tree>` works where `&Tree` is needed, through `Deref`."
+        },
+        {
+          "type": "code",
+          "question": "Write `share(s: String) -> (Rc<String>, Rc<String>)` returning two owners of the same text, using `Rc::clone`.",
+          "language": "rust",
+          "starter": "use std::rc::Rc;\n\nfn share(s: String) -> (Rc<String>, Rc<String>) {\n    \n}",
+          "answer": [
+            "use std::rc::Rc;\n\nfn share(s: String) -> (Rc<String>, Rc<String>) {\n    let a = Rc::new(s);\n    let b = Rc::clone(&a);\n    (a, b)\n}"
+          ],
+          "checks": [
+            "Rc::new(s)",
+            "Rc::clone(&a)"
+          ],
+          "explanation": "`Rc::clone` copies a handle and raises the count; the text exists once."
+        },
+        {
+          "type": "code",
+          "question": "Write `fn bump(c: &Rc<RefCell<i32>>)` that adds 1 to the shared number.",
+          "language": "rust",
+          "starter": "use std::cell::RefCell;\nuse std::rc::Rc;\n\nfn bump(c: &Rc<RefCell<i32>>) {\n    \n}",
+          "answer": [
+            "use std::cell::RefCell;\nuse std::rc::Rc;\n\nfn bump(c: &Rc<RefCell<i32>>) {\n    *c.borrow_mut() += 1;\n}"
+          ],
+          "checks": [
+            "borrow_mut()"
+          ],
+          "explanation": "`borrow_mut` gives a write guard (checked at run time); `*` reaches the number; the guard drops at the `;`."
+        },
+        {
+          "type": "code",
+          "question": "Implement `Drop` for `struct Guard { log: Rc<RefCell<Vec<String>>> }` so that dropping it pushes `\"closed\"` into the log.",
+          "language": "rust",
+          "starter": "impl Drop for Guard {\n    \n}",
+          "answer": [
+            "impl Drop for Guard {\n    fn drop(&mut self) {\n        self.log.borrow_mut().push(String::from(\"closed\"));\n    }\n}",
+            "impl Drop for Guard {\n    fn drop(&mut self) {\n        self.log.borrow_mut().push(\"closed\".to_string());\n    }\n}"
+          ],
+          "checks": [
+            "fn drop(&mut self)"
+          ],
+          "explanation": "The program calls `drop` automatically when a `Guard` goes out of scope."
+        },
+        {
+          "question": "A program calls `borrow_mut()` on a `RefCell` while a `borrow()` guard is still alive. What happens?",
+          "options": [
+            "It panics at run time",
+            "It fails to compile",
+            "The second call waits",
+            "The first guard is dropped automatically"
+          ],
+          "answer": "It panics at run time",
+          "explanation": "`RefCell` moves the borrow check to run time; breaking the rule panics."
+        },
+        {
+          "question": "Two `Rc` values point at each other and are never freed. Which handle type breaks the cycle? (one word)",
+          "answer": [
+            "Weak",
+            "Weak<T>"
+          ],
+          "explanation": "A `Weak` doesn't count as an owner; `upgrade()` gives `Some` while the value lives."
+        }
+      ]
+    },
+    {
+      "title": "13 · Trait objects",
+      "description": "Goes with documentation/rust-concepts/13-trait-objects.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `total_area(shapes: &[Box<dyn Shape>]) -> f64` summing every shape's `area()`.",
+          "language": "rust",
+          "starter": "fn total_area(shapes: &[Box<dyn Shape>]) -> f64 {\n    \n}",
+          "answer": [
+            "fn total_area(shapes: &[Box<dyn Shape>]) -> f64 {\n    shapes.iter().map(|s| s.area()).sum()\n}",
+            "fn total_area(shapes: &[Box<dyn Shape>]) -> f64 {\n    let mut sum = 0.0;\n    for s in shapes {\n        sum += s.area();\n    }\n    sum\n}"
+          ],
+          "checks": [
+            "&[Box<dyn Shape>]"
+          ],
+          "explanation": "Each call goes through the item's vtable (dynamic dispatch)."
+        },
+        {
+          "type": "code",
+          "question": "Write `make_animal(kind: &str) -> Box<dyn Animal>` returning a `Dog` for `\"dog\"` and a `Cat` otherwise.",
+          "language": "rust",
+          "starter": "fn make_animal(kind: &str) -> Box<dyn Animal> {\n    \n}",
+          "answer": [
+            "fn make_animal(kind: &str) -> Box<dyn Animal> {\n    match kind {\n        \"dog\" => Box::new(Dog),\n        _ => Box::new(Cat),\n    }\n}",
+            "fn make_animal(kind: &str) -> Box<dyn Animal> {\n    if kind == \"dog\" {\n        Box::new(Dog)\n    } else {\n        Box::new(Cat)\n    }\n}"
+          ],
+          "checks": [
+            "-> Box<dyn Animal>",
+            "Box::new(Dog)"
+          ],
+          "explanation": "The concrete type depends on a run-time value, which only `dyn` allows; the return type tells each `Box::new` to become a `Box<dyn Animal>`."
+        },
+        {
+          "type": "code",
+          "question": "Write `describe(item: &dyn std::fmt::Display) -> String` returning `\"<item>!\"`, so that numbers and text both work.",
+          "language": "rust",
+          "starter": "fn describe(item: &dyn std::fmt::Display) -> String {\n    \n}",
+          "answer": [
+            "fn describe(item: &dyn std::fmt::Display) -> String {\n    format!(\"{item}!\")\n}",
+            "fn describe(item: &dyn std::fmt::Display) -> String {\n    format!(\"{}!\", item)\n}"
+          ],
+          "checks": [
+            "&dyn std::fmt::Display"
+          ],
+          "explanation": "`&dyn Trait` borrows a trait object; the caller's `&5` or `&\"hi\"` becomes a fat pointer."
+        },
+        {
+          "type": "code",
+          "question": "Make this trait usable as `dyn Cloneable` by excluding `duplicate` from the vtable. Write the trait.",
+          "language": "rust",
+          "starter": "trait Cloneable {\n    fn name(&self) -> String;\n    fn duplicate(&self) -> Self;\n}",
+          "answer": [
+            "trait Cloneable {\n    fn name(&self) -> String;\n    fn duplicate(&self) -> Self\n    where\n        Self: Sized;\n}",
+            "trait Cloneable {\n    fn name(&self) -> String;\n    fn duplicate(&self) -> Self where Self: Sized;\n}"
+          ],
+          "checks": [
+            "where",
+            "Self: Sized"
+          ],
+          "explanation": "A method returning `Self` isn't dyn compatible; `where Self: Sized` keeps it off the vtable."
+        },
+        {
+          "question": "Why does a trait object always sit behind a pointer like `Box<dyn T>` or `&dyn T`?",
+          "options": [
+            "The types behind it have different sizes, unknown at build time",
+            "Traits can't be stored on the stack by design of `Box`",
+            "Pointers are faster than values",
+            "The vtable can only be reached through a `Box`"
+          ],
+          "answer": "The types behind it have different sizes, unknown at build time",
+          "explanation": "A fat pointer has a fixed size: the value's address plus its vtable's address."
+        },
+        {
+          "question": "Finding the method through a vtable at run time is called ___ dispatch. (one word)",
+          "answer": [
+            "dynamic"
+          ],
+          "explanation": "Generics use static dispatch: the compiler picks the method at build time."
+        }
+      ]
+    },
+    {
+      "title": "14 · Concurrency",
+      "description": "Goes with documentation/rust-concepts/14-concurrency.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `parallel_sum(a: Vec<i32>, b: Vec<i32>) -> i32` that sums each vector on its own spawned thread and adds the results.",
+          "language": "rust",
+          "starter": "use std::thread;\n\nfn parallel_sum(a: Vec<i32>, b: Vec<i32>) -> i32 {\n    \n}",
+          "answer": [
+            "use std::thread;\n\nfn parallel_sum(a: Vec<i32>, b: Vec<i32>) -> i32 {\n    let h1 = thread::spawn(move || a.iter().sum::<i32>());\n    let h2 = thread::spawn(move || b.iter().sum::<i32>());\n    h1.join().unwrap() + h2.join().unwrap()\n}"
+          ],
+          "checks": [
+            "thread::spawn(move ||",
+            ".join().unwrap()"
+          ],
+          "explanation": "`move` gives each thread ownership of its vector; `join` waits and returns each sum."
+        },
+        {
+          "type": "code",
+          "question": "Write `count_up(times: usize) -> u32`: spawn `times` threads that each add 1 to a shared `Arc<Mutex<u32>>`, join them all, return the total.",
+          "language": "rust",
+          "starter": "use std::sync::{Arc, Mutex};\nuse std::thread;\n\nfn count_up(times: usize) -> u32 {\n    \n}",
+          "answer": [
+            "use std::sync::{Arc, Mutex};\nuse std::thread;\n\nfn count_up(times: usize) -> u32 {\n    let total = Arc::new(Mutex::new(0));\n    let mut handles = Vec::new();\n    for _ in 0..times {\n        let total = Arc::clone(&total);\n        handles.push(thread::spawn(move || {\n            *total.lock().unwrap() += 1;\n        }));\n    }\n    for h in handles {\n        h.join().unwrap();\n    }\n    let n = *total.lock().unwrap();\n    n\n}"
+          ],
+          "checks": [
+            "Arc::new(Mutex::new(0))",
+            "Arc::clone(&total)",
+            "lock().unwrap()"
+          ],
+          "explanation": "One `Arc` handle per thread, one lock at a time; `join` all before reading."
+        },
+        {
+          "type": "code",
+          "question": "Write `collect_messages(n: u32) -> Vec<u32>`: spawn `n` threads that each send their index `i` through an `mpsc` channel; return the received values sorted.",
+          "language": "rust",
+          "starter": "use std::sync::mpsc;\nuse std::thread;\n\nfn collect_messages(n: u32) -> Vec<u32> {\n    \n}",
+          "answer": [
+            "use std::sync::mpsc;\nuse std::thread;\n\nfn collect_messages(n: u32) -> Vec<u32> {\n    let (tx, rx) = mpsc::channel();\n    for i in 0..n {\n        let tx = tx.clone();\n        thread::spawn(move || {\n            tx.send(i).unwrap();\n        });\n    }\n    drop(tx);\n    let mut got: Vec<u32> = rx.iter().collect();\n    got.sort();\n    got\n}"
+          ],
+          "checks": [
+            "mpsc::channel()",
+            "drop(tx);"
+          ],
+          "explanation": "Each thread gets its own sender; dropping the original lets `rx.iter()` end when all workers are done."
+        },
+        {
+          "type": "code",
+          "question": "Write `halves_sum(v: &[i32]) -> i32` using `thread::scope` to sum the two halves of the slice on two threads (no `move`, no `Arc`).",
+          "language": "rust",
+          "starter": "use std::thread;\n\nfn halves_sum(v: &[i32]) -> i32 {\n    \n}",
+          "answer": [
+            "use std::thread;\n\nfn halves_sum(v: &[i32]) -> i32 {\n    let (left, right) = v.split_at(v.len() / 2);\n    thread::scope(|s| {\n        let a = s.spawn(|| left.iter().sum::<i32>());\n        let b = s.spawn(|| right.iter().sum::<i32>());\n        a.join().unwrap() + b.join().unwrap()\n    })\n}"
+          ],
+          "checks": [
+            "thread::scope(|s|",
+            "s.spawn("
+          ],
+          "explanation": "Scoped threads may borrow, because the scope waits for them all before it ends."
+        },
+        {
+          "question": "Why does the compiler refuse to move an `Rc` into a spawned thread?",
+          "options": [
+            "`Rc` isn't `Send`: two threads could update its count at once",
+            "`Rc` can't be cloned inside a thread",
+            "Threads can't own heap data",
+            "Only `Box` may cross threads"
+          ],
+          "answer": "`Rc` isn't `Send`: two threads could update its count at once",
+          "explanation": "Use `Arc`, whose count is updated atomically."
+        },
+        {
+          "question": "Two threads each wait for a lock the other holds, forever. What is this called? (one word)",
+          "answer": [
+            "deadlock"
+          ],
+          "explanation": "Deadlocks still compile; taking locks in the same order everywhere prevents them."
+        }
+      ]
+    },
+    {
+      "title": "15 · Async and await",
+      "description": "Goes with documentation/rust-concepts/15-async-await.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `async fn add_later(a: u32, b: u32) -> u32` that awaits `ready(a)` (an async helper) and returns the sum.",
+          "language": "rust",
+          "starter": "async fn add_later(a: u32, b: u32) -> u32 {\n    \n}",
+          "answer": [
+            "async fn add_later(a: u32, b: u32) -> u32 {\n    let x = ready(a).await;\n    x + b\n}",
+            "async fn add_later(a: u32, b: u32) -> u32 {\n    ready(a).await + b\n}"
+          ],
+          "checks": [
+            ".await"
+          ],
+          "explanation": "`.await` waits for the helper's future inside async code, without blocking the thread."
+        },
+        {
+          "type": "code",
+          "question": "Write `block_on`: a tiny runtime that polls a future in a loop (with `Waker::noop()`) until it is `Ready`, and returns its output.",
+          "language": "rust",
+          "starter": "use std::future::Future;\nuse std::pin::pin;\nuse std::task::{Context, Poll, Waker};\n\nfn block_on<F: Future>(future: F) -> F::Output {\n    \n}",
+          "answer": [
+            "use std::future::Future;\nuse std::pin::pin;\nuse std::task::{Context, Poll, Waker};\n\nfn block_on<F: Future>(future: F) -> F::Output {\n    let mut future = pin!(future);\n    let mut cx = Context::from_waker(Waker::noop());\n    loop {\n        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {\n            return value;\n        }\n    }\n}"
+          ],
+          "checks": [
+            "pin!(future)",
+            "Context::from_waker(Waker::noop())",
+            "Poll::Ready(value)"
+          ],
+          "explanation": "Polling asks the future to make progress; a real runtime sleeps until a waker fires instead of looping."
+        },
+        {
+          "type": "code",
+          "question": "Write `async fn both(a: u32, b: u32) -> u32` that awaits `slow(a)` and then `slow(b)`, and returns their sum.",
+          "language": "rust",
+          "starter": "async fn both(a: u32, b: u32) -> u32 {\n    \n}",
+          "answer": [
+            "async fn both(a: u32, b: u32) -> u32 {\n    let x = slow(a).await;\n    let y = slow(b).await;\n    x + y\n}",
+            "async fn both(a: u32, b: u32) -> u32 {\n    slow(a).await + slow(b).await\n}"
+          ],
+          "checks": [
+            "slow(a).await",
+            "slow(b).await"
+          ],
+          "explanation": "Each `.await` finishes before the next line runs; to overlap the waits, a runtime's `join!` would run both at once."
+        },
+        {
+          "question": "What happens when your code calls an `async fn` without `.await` or a runtime?",
+          "options": [
+            "Nothing runs: the call only builds a future",
+            "It runs in the background",
+            "It runs immediately and the result is lost",
+            "The compiler refuses to build"
+          ],
+          "answer": "Nothing runs: the call only builds a future",
+          "explanation": "Futures are lazy; the compiler warns that a future must be used."
+        },
+        {
+          "question": "Inside async code, why must you avoid `std::thread::sleep`?",
+          "options": [
+            "It blocks the runtime thread, freezing every task on it",
+            "It is not allowed by the compiler",
+            "It sleeps for the wrong duration",
+            "It cancels the current task"
+          ],
+          "answer": "It blocks the runtime thread, freezing every task on it",
+          "explanation": "Use the runtime's async sleep, like `tokio::time::sleep(...).await`."
+        },
+        {
+          "question": "Which Tokio macro runs several futures concurrently and waits for all of them? Write it with its `!`.",
+          "answer": [
+            "join!",
+            "tokio::join!"
+          ],
+          "explanation": "`select!` waits for the first instead, and cancels the others."
+        }
+      ]
+    },
+    {
+      "title": "16 · Macros",
+      "description": "Goes with documentation/rust-concepts/16-macros.md. Code answers: write the code, then compare it with the model solution.",
+      "shuffle_questions": false,
+      "questions": [
+        {
+          "type": "code",
+          "question": "Write `macro_rules! square` taking one expression and returning its square, evaluating the expression only once.",
+          "language": "rust",
+          "starter": "macro_rules! square {\n    \n}",
+          "answer": [
+            "macro_rules! square {\n    ($x:expr) => {{\n        let v = $x;\n        v * v\n    }};\n}"
+          ],
+          "checks": [
+            "($x:expr)",
+            "let v = $x;"
+          ],
+          "explanation": "Macros paste code, not values; binding `$x` once avoids running it twice."
+        },
+        {
+          "type": "code",
+          "question": "Write `macro_rules! sum` that adds any number of expressions: `sum!()` is 0, `sum!(1, 2, 3)` is 6.",
+          "language": "rust",
+          "starter": "macro_rules! sum {\n    \n}",
+          "answer": [
+            "macro_rules! sum {\n    () => { 0 };\n    ($first:expr $(, $rest:expr)*) => { $first + sum!($($rest),*) };\n}",
+            "macro_rules! sum {\n    ($($x:expr),*) => { 0 $(+ $x)* };\n}"
+          ],
+          "checks": [
+            "() =>"
+          ],
+          "explanation": "One rule handles the empty case; the other takes the first expression and recurses on the rest."
+        },
+        {
+          "type": "code",
+          "question": "Write `macro_rules! hashmap` turning `hashmap!{ \"a\" => 1, \"b\" => 2 }` into a `HashMap`.",
+          "language": "rust",
+          "starter": "macro_rules! hashmap {\n    \n}",
+          "answer": [
+            "macro_rules! hashmap {\n    ($($k:expr => $v:expr),* $(,)?) => {{\n        let mut map = std::collections::HashMap::new();\n        $( map.insert($k, $v); )*\n        map\n    }};\n}"
+          ],
+          "checks": [
+            "=> $v:expr",
+            "map.insert($k, $v);"
+          ],
+          "explanation": "`$( ... ),*` matches the pairs; `$( ... )*` repeats one `insert` per pair in the output."
+        },
+        {
+          "type": "code",
+          "question": "Write `macro_rules! getter` that, given a struct name, a field name and its type, generates `impl Name { fn field(&self) -> Type { self.field } }` for a `Copy` field.",
+          "language": "rust",
+          "starter": "macro_rules! getter {\n    \n}",
+          "answer": [
+            "macro_rules! getter {\n    ($name:ident, $field:ident, $ty:ty) => {\n        impl $name {\n            fn $field(&self) -> $ty {\n                self.$field\n            }\n        }\n    };\n}"
+          ],
+          "checks": [
+            "$name:ident",
+            "$ty:ty"
+          ],
+          "explanation": "`ident` captures names and `ty` captures types, so a macro can generate whole items."
+        },
+        {
+          "question": "Which of these is a procedural macro rather than a `macro_rules!` macro?",
+          "options": [
+            "`#[derive(Debug)]`",
+            "`vec![1, 2]`",
+            "`println!(\"hi\")`",
+            "`assert_eq!(a, b)`"
+          ],
+          "answer": "`#[derive(Debug)]`",
+          "explanation": "Derive macros are Rust programs in their own crate that receive your code as tokens and return new code."
+        },
+        {
+          "question": "Which fragment kind captures an expression in a `macro_rules!` pattern, as in `$x:___`? (one word)",
+          "answer": [
+            "expr"
+          ],
+          "explanation": "Others: `ident` (names), `ty` (types), `tt` (one token), `literal`."
+        }
+      ]
+    }
+  ]
+}

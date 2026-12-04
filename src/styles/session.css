@@ -1,0 +1,77 @@
+/* The browser version's sign-in screen, and the bar that says the Windows PC can't be reached. */
+
+.sign-in {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg);
+}
+
+/* Over the app, after a session ended: the app stays underneath, dimmed. */
+.sign-in-overlay {
+  background: var(--scrim);
+}
+
+.sign-in-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(360px, 100%);
+  padding: 32px 28px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-overlay);
+}
+
+.sign-in-title {
+  margin: 4px 0 0;
+  font: 400 26px/1.2 var(--font-serif);
+  color: var(--heading);
+}
+
+.sign-in-note {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--text-soft);
+  text-align: center;
+}
+
+.sign-in-field {
+  align-self: stretch;
+}
+
+.sign-in-error {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--flag);
+}
+
+.sign-in-submit {
+  align-self: stretch;
+  justify-content: center;
+}
+
+/* Windows unreachable, or back with notes still to save. */
+.connection-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px var(--gutter);
+  font-size: var(--fs-ui);
+  color: var(--text);
+  background: var(--gold-wash);
+  border-bottom: 1px solid var(--border);
+}
+
+.connection-bar-text {
+  flex: 1;
+}
+
+.connection-bar-offline {
+  background: var(--bg-raised);
+}

@@ -32,6 +32,15 @@ const EXAMPLE = {
       question: "Translate: in Paris",
       answer: ["à Paris"],
     },
+    {
+      type: "code",
+      question: "Write `largest`: the biggest number in the slice, or None when it's empty.",
+      language: "rust",
+      starter: "fn largest(items: &[i32]) -> Option<i32> {\n    \n}",
+      answer: "fn largest(items: &[i32]) -> Option<i32> {\n    items.iter().copied().max()\n}",
+      checks: [".max()"],
+      explanation: "Optional: why the model solution works.",
+    },
   ],
 };
 
@@ -49,6 +58,13 @@ function FormatGuide() {
         <li>
           A question without options is open. Its <code>answer</code> is the accepted answer, or a list of accepted
           answers. Case, spacing and a final full stop don't matter; accents do.
+        </li>
+        <li>
+          A question with <code>"type": "code"</code> is answered by writing code. Its <code>answer</code> is the model
+          solution, or a list of them; <code>starter</code> (optional) opens in the editor; <code>checks</code>{" "}
+          (optional) lists pieces of code a right answer contains; <code>language</code> defaults to rust. Code that
+          matches a solution, layout and comments aside, is correct; otherwise you compare it with the solution and
+          decide.
         </li>
         <li>
           Optional: <code>explanation</code> per question; <code>description</code>, <code>shuffle_options</code>{" "}
@@ -81,8 +97,14 @@ function FormatGuide() {
 }
 
 function describeCounts(test: TestSummary): string {
-  const choice = test.questionCount - test.openCount;
-  const parts = [choice > 0 ? `${choice} multiple choice` : "", test.openCount > 0 ? `${test.openCount} open` : ""];
+  // A summary cached before code questions existed has no codeCount.
+  const code = test.codeCount ?? 0;
+  const choice = test.questionCount - test.openCount - code;
+  const parts = [
+    choice > 0 ? `${choice} multiple choice` : "",
+    test.openCount > 0 ? `${test.openCount} open` : "",
+    code > 0 ? `${code} code` : "",
+  ];
   return `${test.questionCount} question${test.questionCount === 1 ? "" : "s"} · ${parts.filter(Boolean).join(" · ")}`;
 }
 
@@ -261,6 +283,8 @@ interface TestsBoardProps {
   testToStart: string | null;
   onTestStarted: () => void;
   onConfigure: () => void;
+  // False in the browser version, which has no assistant to write tests.
+  canGenerate: boolean;
 }
 
 const byName = (a: { name: string }, b: { name: string }) =>
@@ -274,6 +298,7 @@ export function TestsBoard({
   testToStart,
   onTestStarted,
   onConfigure,
+  canGenerate,
 }: TestsBoardProps) {
   const { tests, folders, loadError, setTests } = testsState;
   const missions = useMissions();
@@ -471,14 +496,16 @@ export function TestsBoard({
         </header>
 
         <div className="missions-toolbar">
-          <button
-            type="button"
-            className={`pill-btn primary ${panel === "generate" ? "pill-btn-active" : ""}`}
-            aria-expanded={panel === "generate"}
-            onClick={() => setPanel(panel === "generate" ? "none" : "generate")}
-          >
-            Generate from notes
-          </button>
+          {canGenerate && (
+            <button
+              type="button"
+              className={`pill-btn primary ${panel === "generate" ? "pill-btn-active" : ""}`}
+              aria-expanded={panel === "generate"}
+              onClick={() => setPanel(panel === "generate" ? "none" : "generate")}
+            >
+              Generate from notes
+            </button>
+          )}
           <button type="button" className="pill-btn" onClick={() => fileRef.current?.click()} disabled={busy}>
             Import JSON file
           </button>
@@ -521,7 +548,7 @@ export function TestsBoard({
           </p>
         )}
 
-        {panel === "generate" && (
+        {canGenerate && panel === "generate" && (
           <GenerateForm
             notes={notes}
             groups={groups}

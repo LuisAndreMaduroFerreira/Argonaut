@@ -88,6 +88,86 @@ flowchart LR
   recording is held in memory only while it's transcribed; neither it nor the text is stored
   or logged.
 
+## Sharing with a second machine
+
+The Windows PC is the main one; an Ubuntu machine shares its notes through Tailscale. The steps
+are in the repository's front page ([../README.md](../README.md#a-second-machine-ubuntu)). This
+part explains how it works.
+
+**Live updates.** Every table the app shows has a trigger (migration `0004`) that announces
+each change on PostgreSQL's `argonaut_changes` channel with the table's name. That happens once
+per statement, and PostgreSQL sends it only when the transaction commits.
+- The API holds one connection that listens (`server/src/changes.ts`), and streams the names to
+  every open window as server-sent events at `GET /api/events`.
+- Each window (`src/lib/liveUpdates.ts`) reloads the parts that show those tables: notes,
+  groups, tests, papers, missions. A burst of changes makes one reload.
+- When a window's stream opens or reconnects, it reloads everything once, since it may have
+  missed changes while it was offline.
+- The stream only opens once the database is being listened to, so nothing falls in between.
+
+**Reloading never costs unsaved work** (`src/lib/notesMerge.ts`):
+- A note with unsaved edits keeps them, and keeps the saved version they started from. If the
+  other machine changed it meanwhile, saving applies the newest-wins rule above, keeping the
+  other text as "Older copy: …".
+- A reload that overlaps a save or a delete in this window is dropped and run again, so a
+  stale answer can't bring back an older copy.
+
+**Who gets in** (`server/src/remoteAccess.ts`, `server/src/auth.ts`). The ports stay bound to
+this PC.
+- Tailscale Serve, running on the PC, publishes the app over HTTPS to your tailnet only, and
+  passes requests on to localhost. Serve marks such requests with forwarding headers, or they
+  use the PC's Tailscale name as Host. Without `SHARE_HOST` set, they're refused outright.
+- **The Windows window** reaches the API as localhost and never signs in. It's the installed
+  app, on the PC the data lives on, with everything: assistant, voice, generated tests.
+- **The browser version** (anything arriving through Serve) signs in. One user, so one password,
+  set on the Windows PC with `scripts\set-password.ps1`:
+  - it's stored only as a scrypt hash, with OWASP's cost (N=2^17, r=8, p=1);
+  - signing in issues a random 256-bit session token in a `__Host-argonaut_session` cookie
+    (`HttpOnly`, `Secure`, `SameSite=Strict`), and only the token's SHA-256 is kept in the
+    database;
+  - a new token comes with every sign-in. A session ends after 30 days unused, and after 90
+    days in any case;
+  - **Sign out** (sidebar) ends this browser's session, or every session. A new password ends
+    them all;
+  - after five wrong passwords in a row, each try waits longer, up to 15 minutes.
+- **The browser version is text only.** The page hides the Assistant panel (and its
+  microphone), Read aloud, and Generate from notes. The server refuses those routes too
+  (`/api/chat`, `/api/speech`, `/api/tests/generate`), so hiding them isn't the only guard.
+
+**When the Windows PC can't be reached** (the browser version):
+- A bar above the tabs says so. Notes can still be opened, written and created. Saving fails
+  with a notice, and the text stays on the device, in this browser's storage, even if the
+  browser is closed.
+- Once the PC answers again, the bar offers **Save all** for everything kept meanwhile, and the
+  newest-wins rule settles any note that was also changed on the PC.
+- The app itself opens without the PC too: a service worker (`public/sw.js`) keeps a copy of the
+  page and its files, but none of your data. Tests, papers and missions show their last state,
+  read-only. PDFs need the PC.
+
+**The live copy** is PostgreSQL's own streaming replication; no extra software is involved.
+- `scripts/share-database.ps1` sets up the Windows side, and only adds what's missing:
+  - a login that may only replicate;
+  - a replication slot `ubuntu_standby`, which keeps changes for the copy while it's offline,
+    up to 4 GB;
+  - one line in `pg_hba.conf`.
+- Tailscale Serve publishes port 5433 to the tailnet for it.
+- `linux/install.sh` makes the copy with `pg_basebackup` into the Ubuntu machine's
+  `knowledge-vault_argonaut-db-data` volume, the same name as on Windows. Then it starts it as a
+  hot standby, which is read-only and follows within about a second.
+- `linux/promote.sh` turns it into a normal database (`pg_promote`) and starts the whole app on
+  Ubuntu, unchanged.
+- It's one way only. To make Windows the main PC again, follow the steps in the front page's
+  README.
+- If the copy stays offline past the 4 GB, the slot stops holding changes for it, and
+  `install.sh --reset-standby` makes it afresh.
+
+**Backups.** The live copy follows mistakes too: a deleted note is deleted on both machines
+within a second.
+- `scripts/backup.ps1` makes dated `pg_dump` files, checks each one can be read back, and
+  keeps the newest 14.
+- `scripts/install-backup-task.ps1` schedules it nightly as "Argonaut backup".
+- `linux/backup.sh` makes the same kind of backup from the live copy on Ubuntu.
+
 ## The workspace
 
 Three columns: the **sidebar** (notes), the **document**, and a **side panel** with two tabs,
@@ -163,11 +243,11 @@ naming the note. This covers Ctrl+S and the save of a note just created from a l
 - **Several notes:** each note whose save failed keeps its "Couldn't save" mark until it saves,
   not just the latest one.
 
-**Two windows on the same note.** A save says which stored copy the window started from. If
-another window saved the note since, nothing is overwritten; a question asks which text to
-keep: **Keep this window's**, **Use the other window's**, or **Keep both** (this window's text
-goes into a new note named "… (from this window)"). **Decide later** leaves it unsaved, and
-the next Ctrl+S asks again.
+**Two windows, or two machines, on the same note.** A save says which stored copy the window
+started from. If the note was saved elsewhere since, the newest edit wins, by when it was
+typed. There's one user, so nothing is asked. The text that lost is never thrown away: it
+becomes a note of its own, "Older copy: …", next to the original, and a notice says which
+version was kept. A note deleted elsewhere comes back if it's saved here afterwards.
 
 **Deleting.** A note leaves the list at once. If the database turns the delete down (the
 services are down, say), the note comes back and a notice says why.
@@ -881,8 +961,9 @@ knowledge-vault/
 │   │   ├── useTabs.ts           The tab on show, Ctrl+Tab, final views
 │   │   ├── useAppShortcuts.ts   The window-wide keys, in one listener
 │   │   ├── useNotes.ts          Notes with offline cache and sync-aware merging; filing, deleting, save conflicts
-│   │   ├── useSaveConflict.ts   Asks which text to keep when two windows saved one note
-│   │   ├── useResource.ts       Loading from the API, refetched on window focus, stale answers dropped
+│   │   ├── useSaveConflict.ts   Newest edit wins when a note was saved elsewhere meanwhile; the other text becomes "Older copy"
+│   │   ├── useSession.tsx       Signed in or not, this PC or the browser version, and which parts of the app it gets
+│   │   ├── useResource.ts       Loading from the API, refetched on window focus and on live updates, stale answers dropped
 │   │   ├── useSearch.ts         The sidebar's search over notes and papers
 │   │   ├── useSidebarState.ts   Which sections and folders are closed
 │   │   ├── useStableList.ts, useStableHandlers.ts, useLatest.ts  Keep typing from redrawing what doesn't change
@@ -903,6 +984,8 @@ knowledge-vault/
 │       ├── api.ts               Shared fetch wrapper: time zone header, time limits, errors with their status
 │       ├── notesApi.ts, groupsApi.ts, tasksApi.ts, testsApi.ts, papersApi.ts, attachmentsApi.ts, spellingApi.ts, appStateApi.ts, assistantClient.ts
 │       ├── groups.ts            Group paths ("French › Verbs"), sections, subgroups, notes in order
+│       ├── liveUpdates.ts       One live-updates stream per window; parts reload when their tables change
+│       ├── notesMerge.ts        Bringing the server's notes in without touching unsaved work
 │       ├── find.ts              The search itself: three modes, options, directions, replacement groups
 │       ├── findDom.ts           Searching a rendered page and painting its matches (CSS highlights)
 │       ├── finalView.ts         Joining a work's pages the way the text reads; the .md export
@@ -935,6 +1018,9 @@ knowledge-vault/
 │       ├── pdfMeta.ts           Reading a PDF's title, authors, year, DOI and page count
 │       ├── spelling.ts          Asks argonaut-spell, hides the words you keep
 │       ├── speech.ts            Checks a recording and asks argonaut-whisper for its text
+│       ├── changes.ts           Live updates: listens for database changes, streams them to every window
+│       ├── remoteAccess.ts      Who may use the API: this PC, or the signed-in browser version, text only
+│       ├── auth.ts              The browser version's sign-in: scrypt password, sessions, the wrong-password brake
 │       ├── appState.ts          Validated, field-merged workspace and preferences
 │       ├── llmClient.ts         Chat through the OpenAI-compatible LLM proxy
 │       └── skills/              Notes on writing tests and diagrams, for the assistant
@@ -952,7 +1038,18 @@ knowledge-vault/
 │   ├── install-database.ps1     Runs both with psql
 │   └── generate-schema.ps1      Rebuilds schema.sql after a new migration
 ├── scripts/
-│   └── install.ps1              First-time setup: checks, .env, containers, Argonaut.exe, desktop shortcut
+│   ├── install.ps1              First-time setup: checks, .env, containers, Argonaut.exe, desktop shortcut
+│   ├── share-windows.ps1        Sharing with the second machine: Tailscale, keys, Tailscale Serve, share\ubuntu.env
+│   ├── share-database.ps1       The database side of the live copy: replication login, slot, pg_hba line
+│   ├── backup.ps1               A checked, dated backup into a folder, keeping the newest
+│   └── install-backup-task.ps1  Schedules backup.ps1 nightly
+├── linux/                       The second machine (Ubuntu)
+│   ├── install.sh               Docker and Tailscale, the live copy, a menu entry
+│   ├── argonaut.sh              Opens Argonaut in its own window
+│   ├── status.sh                How the live copy stands
+│   ├── backup.sh                A backup from the live copy
+│   ├── promote.sh               Switch-over: the copy becomes the main database
+│   └── common.sh                Shared settings and helpers
 ├── whisper/
 │   └── Dockerfile               argonaut-whisper: whisper.cpp v1.9.5 and the base model (checked by SHA-1)
 ├── launcher/                    Source of Argonaut.exe
@@ -1171,6 +1268,7 @@ than `--slow-limit` seconds (default 30), so a full run always finishes.
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Readiness check used by the launcher |
+| `GET /api/events` | Live updates: a server-sent event stream of `{"table": …}`, one per change made anywhere |
 | `GET /api/state` · `PATCH /api/state/:key` | Workspace and preferences (field-merged) |
 | `GET /api/notes` | All notes |
 | `PUT /api/notes/:id` · `DELETE /api/notes/:id` | Save or delete a note. A save may carry `groupId`, and `baseUpdatedAt` to answer 409 with the stored note if another window saved it since; deleting a note that isn't there answers 404 |

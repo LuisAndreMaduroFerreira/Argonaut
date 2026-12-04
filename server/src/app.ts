@@ -26,6 +26,11 @@ import {
 } from "./papers.js";
 import { checkText, keepWord, suggestFor } from "./spelling.js";
 import { transcribe } from "./speech.js";
+import { createChangeFeed } from "./changes.js";
+import { hostName, isRemote, remoteAccess } from "./remoteAccess.js";
+import { hasPassword, login, logout, setPassword, validSession } from "./auth.js";
+import { forgetPeer, joinPeer, listPeers, pairingWaiting, renameSelf, startPairing } from "./sync.js";
+import { accept, listReviews, propose, reviewDetail, versionAt } from "./review.js";
 import { applyActions, describeTasks, extractActions } from "./taskActions.js";
 import {
   addSubtask,
@@ -88,11 +93,14 @@ function sameOrigin(origin: string, host: string): boolean {
 // Argonaut itself on this PC. A browser will happily carry requests from any website to
 // localhost, so two things are checked. Host: a site that points its own name at 127.0.0.1
 // arrives under that name. Origin: a request made by another site's page says where it's from.
-function localPagesOnly(devOrigins: string[]): RequestHandler {
+// With sharing set up, the PC's Tailscale name is allowed too; remoteAccess has already
+// checked the access key of whatever arrives under it.
+function localPagesOnly(devOrigins: string[], shareHosts: readonly string[]): RequestHandler {
   const allowed = new Set(devOrigins);
   return (req, _res, next) => {
     const host = req.headers.host ?? "";
-    if (!LOCAL_HOSTS.has(host.replace(/:\d+$/, "").toLowerCase())) {
+    const name = hostName(req);
+    if (!LOCAL_HOSTS.has(name) && !shareHosts.includes(name)) {
       next(new HttpError(403, "Argonaut only answers on this PC, as localhost"));
       return;
     }
@@ -149,8 +157,12 @@ export function createApp(config: AppConfig): Express {
   const llm = createLlm(config.llm);
   const app = express();
   app.disable("x-powered-by");
+  const changes = createChangeFeed();
+  // index.ts ends the open streams when the API is asked to stop.
+  app.locals.closeStreams = () => changes.closeStreams();
 
-  app.use("/api", localPagesOnly(config.devOrigins));
+  app.use(remoteAccess(config.shareHosts));
+  app.use("/api", localPagesOnly(config.devOrigins, config.shareHosts));
   // Cross-origin reads are only for the dev server; the app itself is served from this origin.
   if (config.devOrigins.length > 0) app.use("/api", cors({ origin: config.devOrigins }));
   // Not strict, so a body that is valid JSON but not an object reaches the route's own checks,
@@ -169,6 +181,129 @@ export function createApp(config: AppConfig): Express {
       res.json({ ok: true });
     }),
   );
+
+  // Signing in, for the browser version on another machine (auth.ts, remoteAccess.ts). This PC
+  // is always signed in, and gets the whole app.
+  app.get(
+    "/api/auth/session",
+    route(async (req, res) => {
+      const remote = isRemote(req, config.shareHosts);
+      // Reaching this far from another machine means remoteAccess let it through signed out,
+      // so it asks the session table itself.
+      const signedIn = !remote || validSession(req);
+      res.json({
+        local: !remote,
+        signedIn: await signedIn,
+        passwordSet: await hasPassword(),
+        features: { assistant: !remote, voice: !remote, generateTests: !remote },
+      });
+    }),
+  );
+
+  app.post(
+    "/api/auth/login",
+    route(async (req, res) => {
+      await login(req, res, req.body?.password);
+      res.json({ signedIn: true });
+    }),
+  );
+
+  app.post(
+    "/api/auth/logout",
+    route(async (req, res) => {
+      await logout(req, res, req.body?.everywhere === true);
+      res.status(204).end();
+    }),
+  );
+
+  // Only from this PC: scripts/set-password.ps1. Every session ends with the old password.
+  app.post(
+    "/api/auth/password",
+    route(async (req, res) => {
+      if (isRemote(req, config.shareHosts)) throw new HttpError(403, "Set the password on the Windows PC");
+      await setPassword(req.body?.password);
+      res.status(204).end();
+    }),
+  );
+
+  // Peers of the decentralised sync (sync.ts), for Settings › Peers. Only on this PC: the
+  // browser version is not a peer (remoteAccess refuses /api/sync from it).
+  const peersState = async () => ({
+    address: config.sync.address,
+    connector: config.sync.port > 0,
+    peers: await listPeers(),
+    pairing: pairingWaiting(),
+  });
+  app.get(
+    "/api/sync",
+    route(async (_req, res) => {
+      res.json(await peersState());
+    }),
+  );
+  app.post(
+    "/api/sync/pairing",
+    route(async (_req, res) => {
+      res.status(201).json(startPairing());
+    }),
+  );
+  app.post(
+    "/api/sync/join",
+    route(async (req, res) => {
+      await joinPeer(config.sync, req.body?.address, req.body?.code);
+      res.json(await peersState());
+    }),
+  );
+  app.patch(
+    "/api/sync/self",
+    route(async (req, res) => {
+      await renameSelf(req.body?.name);
+      res.json(await peersState());
+    }),
+  );
+  app.delete(
+    "/api/sync/peers/:id",
+    route(async (req, res) => {
+      found(await forgetPeer(req.params.id ?? ""), "Peer");
+      res.json(await peersState());
+    }),
+  );
+
+  // Reviews of notes edited on several peers at once (review.ts).
+  app.get(
+    "/api/reviews",
+    route(async (_req, res) => {
+      res.json(await listReviews());
+    }),
+  );
+  app.get(
+    "/api/reviews/:id",
+    route(async (req, res) => {
+      res.json(await reviewDetail(req.params.id ?? ""));
+    }),
+  );
+  app.get(
+    "/api/reviews/:id/version",
+    route(async (req, res) => {
+      res.json({ version: await versionAt(req.params.id ?? "", Number(req.query.at)) });
+    }),
+  );
+  app.post(
+    "/api/reviews/:id/propose",
+    route(async (req, res) => {
+      const updatedAt = await propose(req.params.id ?? "", req.body);
+      res.json({ ...(await reviewDetail(req.params.id ?? "")), updatedAt });
+    }),
+  );
+  app.post(
+    "/api/reviews/:id/accept",
+    route(async (req, res) => {
+      const updatedAt = await accept(req.params.id ?? "", req.body);
+      res.json({ ...(await reviewDetail(req.params.id ?? "")), updatedAt });
+    }),
+  );
+
+  // Live updates: an open stream of { table } events, one per change, from any machine.
+  app.get("/api/events", (req, res) => void changes.stream(req, res));
 
   app.get(
     "/api/state",

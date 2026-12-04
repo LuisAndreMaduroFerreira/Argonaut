@@ -14,6 +14,7 @@ import type {
 import { SECTIONS } from "../types";
 import { useDesktopShortcut } from "../hooks/useDesktopShortcut";
 import { useDialogs } from "../hooks/useDialogs";
+import { useSession } from "../hooks/useSession";
 import { errorMessage } from "../lib/api";
 import type { PapersNotice } from "../hooks/usePapers";
 import { SECTION_LABELS, flattenGroups, groupLabel, notesDirectlyIn, sectionOf, visibleNoteOrder } from "../lib/groups";
@@ -107,6 +108,8 @@ interface SidebarProps {
   recentNotes: Note[];
   loaded: boolean;
   activeNoteId: string | null;
+  // Notes in a merge review (useReviews).
+  reviewBadges: ReadonlyMap<string, string>;
   query: string;
   theme: Theme;
   searchRef: Ref<HTMLInputElement>;
@@ -137,6 +140,8 @@ interface SidebarProps {
   onCreate: () => void;
   onDelete: (id: string) => void;
   onToggleTheme: () => void;
+  // Settings › Peers; only in the Argonaut window, which is a peer.
+  onOpenPeers?: () => void;
   onToggleGroup: (id: string, open?: boolean) => void;
   onToggleSection: (section: SidebarSection, open?: boolean) => void;
   onStartTest: (test: TestSummary) => void;
@@ -174,6 +179,7 @@ function SidebarView({
   recentNotes,
   loaded,
   activeNoteId,
+  reviewBadges,
   query,
   theme,
   searchRef,
@@ -202,6 +208,7 @@ function SidebarView({
   onCreate,
   onDelete,
   onToggleTheme,
+  onOpenPeers,
   onToggleGroup,
   onToggleSection,
   onStartTest,
@@ -232,7 +239,20 @@ function SidebarView({
 
   // Notes picked together: Shift+click picks everything from the last note clicked (the anchor)
   // to this one, as the sidebar lists them; Ctrl+click adds or removes one.
-  const { notify } = useDialogs();
+  const { notify, choose } = useDialogs();
+  const session = useSession();
+  const signOut = () =>
+    void choose<"here" | "everywhere">({
+      title: "Sign out?",
+      message: "Edits not yet saved stay on this device, and save once you sign in again.",
+      cancelLabel: "Cancel",
+      choices: [
+        { key: "everywhere", label: "Everywhere" },
+        { key: "here", label: "This browser", primary: true },
+      ],
+    }).then((choice) => {
+      if (choice) session.signOut(choice === "everywhere").catch((cause: unknown) => notify("Not signed out", errorMessage(cause)));
+    });
   const shortcutDone = useCallback(
     (created: boolean, error: string | null) =>
       notify(
@@ -382,6 +402,7 @@ function SidebarView({
       notes={notes}
       groups={groups}
       activeNoteId={activeNoteId}
+      badges={reviewBadges}
       collapsed={collapsedGroups}
       dragged={dragged}
       creatingTopLevel={creatingIn === section}
@@ -696,6 +717,17 @@ function SidebarView({
         <button type="button" className="ghost-btn" onClick={onToggleTheme}>
           {theme === "dark" ? "Light mode" : "Dark mode"}
         </button>
+        {onOpenPeers && (
+          <button type="button" className="ghost-btn" onClick={onOpenPeers}>
+            Peers
+          </button>
+        )}
+        {/* The browser version, on another machine, signs in; this PC never does. */}
+        {!session.local && (
+          <button type="button" className="ghost-btn" onClick={signOut}>
+            Sign out
+          </button>
+        )}
         {/* Only in the Argonaut window, and only while there's no icon on the desktop. */}
         {desktopShortcut.canCreate && (
           <button

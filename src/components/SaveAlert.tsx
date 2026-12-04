@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "r
 import type { SaveFailure } from "../hooks/useNotes";
 import type { SaveState } from "../types";
 import { Icon } from "./Icon";
+import { useSession } from "../hooks/useSession";
 
 interface SaveAlertProps {
   failure: SaveFailure | null;
@@ -25,6 +26,7 @@ export function SaveAlert(props: SaveAlertProps) {
 }
 
 function SaveAlertCard({ failure, title, saveState, onRetry, onDismiss }: SaveAlertProps & { failure: SaveFailure }) {
+  const session = useSession();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   // Where the focus came from, to give it back when the pop-up goes.
@@ -110,6 +112,12 @@ function SaveAlertCard({ failure, title, saveState, onRetry, onDismiss }: SaveAl
       <div className="toast-title">“{title.trim() || "Untitled"}”</div>
       {saved ? (
         <p className="toast-meta">It's in the database now.</p>
+      ) : failure.unreachable && !session.local ? (
+        // The browser version: the Windows PC is off, asleep, or out of reach.
+        <>
+          <p className="toast-meta">The Windows PC can't be reached. Your changes stay on this device.</p>
+          <p className="toast-meta">Once it's back, press Try again, or Save all in the bar above.</p>
+        </>
       ) : failure.unreachable ? (
         <>
           <p className="toast-meta">

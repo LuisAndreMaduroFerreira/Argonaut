@@ -42,6 +42,10 @@ ask() { local reply; read -r -p "$1 [y/N] " reply; [[ "$reply" =~ ^([yY]|[yY][eE
 step 'Checking what Argonaut needs'
 
 [ "$(uname -s)" = Linux ] || fail 'This installer is for Linux. On Windows, use scripts\install.ps1.'
+# A second machine (linux/install.sh) keeps a copy of the Windows PC's database in the same
+# volume; this installer would start a separate database on top of it.
+[ ! -f "$root/linux/ubuntu.env" ] \
+    || fail 'This machine is set up as a second machine (linux/ubuntu.env exists): use linux/install.sh and linux/argonaut.sh instead. See "A second machine (Ubuntu)" in the README.'
 case "$(uname -m)" in
     x86_64|aarch64) echo "  Architecture: $(uname -m)" ;;
     *) fail "Argonaut needs a 64-bit PC (x86_64 or aarch64), not $(uname -m)." ;;

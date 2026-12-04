@@ -1,3 +1,4 @@
+import { TABLES, onChange } from "../lib/liveUpdates";
 import { useCallback, useEffect, useState } from "react";
 import type { NoteGroup, Section } from "../types";
 import {
@@ -25,17 +26,22 @@ function readCache(): NoteGroup[] {
 export function useGroups() {
   const [groups, setGroups] = useState<NoteGroup[]>(readCache);
 
+  // On opening, and whenever groups change anywhere (live updates).
   useEffect(() => {
     let cancelled = false;
-    fetchGroups()
-      .then((list) => {
-        if (!cancelled) setGroups(list);
-      })
-      .catch(() => {
-        // Offline: the cached copy stands in.
-      });
+    const load = () =>
+      fetchGroups()
+        .then((list) => {
+          if (!cancelled) setGroups(list);
+        })
+        .catch(() => {
+          // Offline: the cached copy stands in.
+        });
+    void load();
+    const stop = onChange(TABLES.groups, () => void load());
     return () => {
       cancelled = true;
+      stop();
     };
   }, []);
 

@@ -60,7 +60,6 @@ exposed to a network.
 
 For Ubuntu, see [Install on Ubuntu](#install-on-ubuntu).
 
-
 - Windows 10 or 11, 64-bit
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) with the WSL 2 backend
 - The Microsoft Edge WebView2 Runtime (it comes with Windows updates)
@@ -103,6 +102,11 @@ From then on, start Argonaut from the shortcut. Every launch wakes Docker if nee
 opens the window. `Argonaut.exe --stop` stops the containers.
 
 ## Install on Ubuntu
+
+This runs Argonaut on an Ubuntu machine on its own, with its own database. To have an Ubuntu
+machine share a Windows PC's notes instead, see [A second machine (Ubuntu)](#a-second-machine-ubuntu).
+Choose one or the other on a given machine: both use the same `argonaut-db-data` volume, which
+the second-machine set-up turns into a read-only copy of the Windows database.
 
 Needs Ubuntu 22.04 or newer (or another Debian-based Linux), 64-bit, about 3 GB of disk for the
 images, and an internet connection for the first build. Docker Engine, its Compose plugin,
@@ -149,6 +153,84 @@ menu, stops the containers; closing the window leaves them running, as on Window
 For now the Linux window has no voice input (it offers the page no microphone) and no
 read-aloud (WebKitGTK has no voices), and there's no **Add desktop icon** button (that's the
 Windows window's). Everything else works as on Windows.
+
+## A second machine (Ubuntu)
+
+> **Changing.** Argonaut is moving to machines that share notes as equal peers, each with its own
+> database. Migration `0006_sync.sql` and the peer connector are already in; the install steps
+> are in [documentation/installation-plan.md](documentation/installation-plan.md). Until those
+> script changes land, the Tailscale set-up below is how it works.
+
+The Windows PC stays the main one. A second machine running Ubuntu shares its notes, privately,
+through [Tailscale](https://tailscale.com):
+
+```
+ Ubuntu                                        Windows PC (main)
+ ┌─────────────────────────────┐   Tailscale   ┌──────────────────────────────────┐
+ │ Argonaut window ──────────── HTTPS + key ──►│ Tailscale Serve → argonaut-api   │
+ │ argonaut-db: live copy ◄──── replication ───│ argonaut-db (the one you write)  │
+ └─────────────────────────────┘   (private)   │ nightly backups → another disk   │
+                                               └──────────────────────────────────┘
+```
+
+- **One set of notes.** Both machines use the Windows PC's Argonaut, so they can't drift apart.
+- **Live updates.** A change made on either machine shows on the other within about a second,
+  in the sidebar and in open tabs. Unsaved typing is never overwritten. If both edit the same
+  note, the newest edit wins, and the other text is kept as a note, "Older copy: …".
+- **Redundancy.** Ubuntu keeps a live, read-only copy of the database. If the Windows PC is
+  lost, `linux/promote.sh` makes that copy the main one and runs Argonaut on Ubuntu.
+- **Backups** go to a folder of your choosing every night. The live copy follows every change,
+  a deleted note included, so the backups are what goes back in time.
+- **The browser version signs in, and is text only.** The app and the database are published
+  to your tailnet only, and the browser signs in with a password set on the Windows PC
+  (`scripts\set-password.ps1`). It has no assistant, voice or generated tests; the Windows app
+  keeps all of those. Without sharing set up, nothing from outside the Windows PC is let in.
+- **Windows off?** The browser version still opens, and what you write stays on that device.
+  When Windows is back, **Save all** saves it.
+
+**On the Windows PC**
+
+```powershell
+.\scripts\share-windows.ps1     # Tailscale, keys in .env, the database, Tailscale Serve
+.\scripts\install-backup-task.ps1 -Destination 'E:\Argonaut backups'   # nightly at 03:00
+```
+
+`share-windows.ps1` offers to install Tailscale and asks you to sign in once. In the Tailscale
+admin console, turn on **MagicDNS** and **HTTPS certificates** (under DNS); Serve needs both.
+The script writes `share\ubuntu.env`, which holds the keys the other machine needs. Copy it
+there privately; git ignores it.
+
+**On the Ubuntu machine**
+
+```bash
+git clone <this repository> argonaut && cd argonaut
+cp /path/to/ubuntu.env linux/ubuntu.env
+bash linux/install.sh          # Docker and Tailscale (offered), the live copy, a menu entry
+```
+
+Then open **Argonaut** from the applications menu. It opens in its own window, in Chrome,
+Chromium, Edge or Brave if one is installed, and in Firefox or the default browser otherwise.
+
+| On Ubuntu | What it does |
+|---|---|
+| `linux/argonaut.sh` | Opens Argonaut (what the menu entry runs) |
+| `linux/status.sh` | Whether the live copy is connected, and when its last change was made |
+| `linux/backup.sh [folder]` | A backup from the live copy, into `~/argonaut-backups` by default |
+| `linux/promote.sh` | Switch-over: the live copy becomes the main database and the app runs here |
+| `linux/install.sh --reset-standby` | Throws this machine's copy away and copies it afresh |
+
+`scripts\share-windows.ps1 -Status` shows the same from the Windows side, and `-Stop` stops
+publishing to the tailnet.
+
+**Switching back after a switch-over.** After `promote.sh`, the Ubuntu machine holds the
+newest notes. Keep Argonaut closed on the Windows PC until these steps are done: starting it
+there would bring the Windows database up as the main one too, and each machine would lose the
+other's changes.
+
+1. On Ubuntu: `bash linux/backup.sh`, and copy the newest `.dump` to the Windows PC.
+2. On Windows: restore it with the commands under [Everyday commands](#everyday-commands), then
+   start Argonaut.
+3. On Ubuntu: `bash linux/install.sh --reset-standby` makes the live copy afresh from Windows.
 
 ## The database
 
@@ -216,6 +298,8 @@ committed.
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | The assistant's OpenAI-compatible endpoint, key and model. Server-side only |
 | `SETTINGS_FILE` | The full path of `.env`, shown by the app's **Configure assistant** steps |
 | `POSTGRES_PASSWORD` | The database password, read only when the database is first created (default `argonaut`) |
+| `SHARE_HOST` | Sharing with the second machine: this PC's Tailscale name, where the browser version signs in. Set by `scripts\share-windows.ps1`; without it, nothing from outside this PC gets in. The sign-in password lives in the database, as a hash (`scripts\set-password.ps1`) |
+| `REPLICATION_PASSWORD` | The password the second machine's live copy uses. Set by `scripts\share-windows.ps1` |
 | `VITE_API_BASE_URL` | Development only: where the Vite dev server finds the API |
 
 ## Everyday commands

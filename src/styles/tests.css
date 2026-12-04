@@ -293,6 +293,54 @@
   border-color: var(--focus);
 }
 
+/* A code answer: written like code, so it keeps its lines and scrolls sideways, never wraps. */
+.code-answer {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius);
+  outline: none;
+  resize: vertical;
+  color: var(--text);
+  font: 400 14px/1.55 var(--font-mono);
+  tab-size: 4;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.code-answer:focus {
+  border-color: var(--focus);
+}
+
+.code-answer::placeholder {
+  color: var(--text-muted);
+}
+
+.code-answer:disabled {
+  opacity: 0.85;
+}
+
+.code-checks {
+  margin: 6px 0 4px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.code-checks li {
+  margin: 2px 0;
+}
+
+.code-checks code {
+  font-family: var(--font-mono);
+}
+
+.code-check-missing {
+  color: var(--text-muted);
+}
+
 .open-answer::placeholder {
   color: var(--text-muted);
 }

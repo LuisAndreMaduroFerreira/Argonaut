@@ -37,6 +37,172 @@ CREATE TYPE public.task_cadence AS ENUM (
 
 
 --
+-- Name: argonaut_notify_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_notify_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  PERFORM pg_notify('argonaut_changes', TG_TABLE_NAME);
+  RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: argonaut_record(text, text, jsonb, uuid[], text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_record(p_kind text, p_subject text, p_body jsonb, p_parents uuid[], p_lww_key text) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  clock sync_clock%ROWTYPE;
+  event_id uuid := gen_random_uuid();
+BEGIN
+  IF current_setting('argonaut.applying', true) = 'on' THEN
+    RETURN NULL;
+  END IF;
+  UPDATE sync_clock SET seq = seq + 1, lamport = lamport + 1 RETURNING * INTO clock;
+  IF NOT FOUND THEN
+    -- A database made from database/schema.sql (schema only, no rows): this installation
+    -- becomes a peer on its first change.
+    INSERT INTO peers (id, name, is_self) VALUES (gen_random_uuid(), 'This PC', true);
+    INSERT INTO sync_clock (self_peer, seq, lamport) SELECT id, 1, 1 FROM peers WHERE is_self RETURNING * INTO clock;
+  END IF;
+  INSERT INTO events (id, peer, seq, lamport, kind, subject, parents, body)
+  VALUES (event_id, clock.self_peer, clock.seq, clock.lamport, p_kind, p_subject, COALESCE(p_parents, '{}'), p_body);
+  IF p_lww_key IS NOT NULL THEN
+    INSERT INTO sync_lww (key, lamport, peer) VALUES (p_lww_key, clock.lamport, clock.self_peer)
+    ON CONFLICT (key) DO UPDATE SET lamport = EXCLUDED.lamport, peer = EXCLUDED.peer;
+  END IF;
+  RETURN event_id;
+END
+$$;
+
+
+--
+-- Name: argonaut_record_group(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_record_group() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM argonaut_record('group.deleted', OLD.id::text, '{}'::jsonb, NULL, 'group:' || OLD.id);
+  ELSE
+    PERFORM argonaut_record('group.set', NEW.id::text,
+      jsonb_build_object('parentId', NEW.parent_id, 'section', NEW.section, 'name', NEW.name, 'createdAt', NEW.created_at),
+      NULL, 'group:' || NEW.id);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: argonaut_record_note(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_record_note() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  current_heads uuid[];
+  event_id uuid;
+BEGIN
+  IF current_setting('argonaut.applying', true) = 'on' THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    SELECT heads INTO current_heads FROM note_sync WHERE note_id = OLD.id;
+    event_id := argonaut_record('note.deleted', OLD.id::text, '{}'::jsonb, current_heads, NULL);
+    UPDATE note_sync SET heads = ARRAY[event_id] WHERE note_id = OLD.id;
+    RETURN NULL;
+  END IF;
+  SELECT heads INTO current_heads FROM note_sync WHERE note_id = NEW.id;
+  IF TG_OP = 'INSERT'
+     OR NEW.title IS DISTINCT FROM OLD.title OR NEW.content IS DISTINCT FROM OLD.content
+     OR NEW.tags IS DISTINCT FROM OLD.tags OR NEW.language IS DISTINCT FROM OLD.language
+     OR NEW.updated_at IS DISTINCT FROM OLD.updated_at THEN
+    event_id := argonaut_record(
+      CASE WHEN TG_OP = 'INSERT' THEN 'note.created' ELSE 'note.edited' END,
+      NEW.id::text,
+      jsonb_build_object('title', NEW.title, 'content', NEW.content, 'tags', to_jsonb(NEW.tags),
+                         'language', NEW.language, 'createdAt', NEW.created_at, 'updatedAt', NEW.updated_at),
+      current_heads,
+      NULL);
+    INSERT INTO note_sync (note_id, heads) VALUES (NEW.id, ARRAY[event_id])
+    ON CONFLICT (note_id) DO UPDATE SET heads = EXCLUDED.heads;
+  END IF;
+  IF TG_OP = 'INSERT' OR NEW.group_id IS DISTINCT FROM OLD.group_id OR NEW.position IS DISTINCT FROM OLD.position THEN
+    PERFORM argonaut_record('note.filed', NEW.id::text,
+      jsonb_build_object('groupId', NEW.group_id, 'position', NEW.position), NULL, 'place:' || NEW.id);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: argonaut_record_paper(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_record_paper() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM argonaut_record('paper.deleted', OLD.id::text, '{}'::jsonb, NULL, 'paper:' || OLD.id);
+  ELSE
+    PERFORM argonaut_record('paper.set', NEW.id::text,
+      jsonb_build_object('title', NEW.title, 'authors', NEW.authors, 'year', NEW.year, 'doi', NEW.doi,
+                         'fileName', NEW.file_name, 'byteSize', NEW.byte_size, 'pages', NEW.pages,
+                         'sha256', NEW.sha256, 'folderId', NEW.folder_id, 'createdAt', NEW.created_at),
+      NULL, 'paper:' || NEW.id);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: argonaut_record_paper_folder(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_record_paper_folder() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM argonaut_record('paper_folder.deleted', OLD.id::text, '{}'::jsonb, NULL, 'paper_folder:' || OLD.id);
+  ELSE
+    PERFORM argonaut_record('paper_folder.set', NEW.id::text,
+      jsonb_build_object('name', NEW.name, 'createdAt', NEW.created_at), NULL, 'paper_folder:' || NEW.id);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: argonaut_record_word(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.argonaut_record_word() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  PERFORM argonaut_record('word.kept', NEW.language || ':' || NEW.word,
+    jsonb_build_object('language', NEW.language, 'word', NEW.word), NULL, NULL);
+  RETURN NULL;
+END
+$$;
+
+
+--
 -- Name: task_period(public.task_cadence, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -112,6 +278,47 @@ CREATE TABLE public.attachments (
 
 
 --
+-- Name: auth_password; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_password (
+    only_row boolean DEFAULT true NOT NULL,
+    hash text NOT NULL,
+    changed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT auth_password_only_row_check CHECK (only_row)
+);
+
+
+--
+-- Name: auth_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_sessions (
+    token_hash bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    user_agent text DEFAULT ''::text NOT NULL
+);
+
+
+--
+-- Name: events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.events (
+    id uuid NOT NULL,
+    peer uuid NOT NULL,
+    seq bigint NOT NULL,
+    lamport bigint NOT NULL,
+    kind text NOT NULL,
+    subject text NOT NULL,
+    parents uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    body jsonb NOT NULL,
+    at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+);
+
+
+--
 -- Name: kept_words; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -133,6 +340,19 @@ CREATE TABLE public.note_groups (
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     section text,
     CONSTRAINT note_groups_section_check CHECK ((((parent_id IS NULL) AND (section = ANY (ARRAY['notes'::text, 'works'::text, 'skills'::text]))) OR ((parent_id IS NOT NULL) AND (section IS NULL))))
+);
+
+
+--
+-- Name: note_sync; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.note_sync (
+    note_id uuid NOT NULL,
+    heads uuid[] NOT NULL,
+    proposal uuid,
+    round integer DEFAULT 0 NOT NULL,
+    votes uuid[] DEFAULT '{}'::uuid[] NOT NULL
 );
 
 
@@ -195,6 +415,22 @@ CREATE TABLE public.papers (
 
 
 --
+-- Name: peers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.peers (
+    id uuid NOT NULL,
+    name text NOT NULL,
+    is_self boolean DEFAULT false NOT NULL,
+    address text,
+    cert_fingerprint text,
+    forgotten_at timestamp with time zone,
+    last_seen_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -227,6 +463,43 @@ CREATE TABLE public.subtasks (
     subtext text DEFAULT ''::text NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     archived_at timestamp with time zone
+);
+
+
+--
+-- Name: sync_clock; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sync_clock (
+    only_row boolean DEFAULT true NOT NULL,
+    self_peer uuid NOT NULL,
+    seq bigint DEFAULT 0 NOT NULL,
+    lamport bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT sync_clock_only_row_check CHECK (only_row)
+);
+
+
+--
+-- Name: sync_identity; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sync_identity (
+    only_row boolean DEFAULT true NOT NULL,
+    private_key text NOT NULL,
+    certificate text NOT NULL,
+    fingerprint text NOT NULL,
+    CONSTRAINT sync_identity_only_row_check CHECK (only_row)
+);
+
+
+--
+-- Name: sync_lww; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sync_lww (
+    key text NOT NULL,
+    lamport bigint NOT NULL,
+    peer uuid NOT NULL
 );
 
 
@@ -326,6 +599,38 @@ ALTER TABLE ONLY public.attachments
 
 
 --
+-- Name: auth_password auth_password_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_password
+    ADD CONSTRAINT auth_password_pkey PRIMARY KEY (only_row);
+
+
+--
+-- Name: auth_sessions auth_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_sessions
+    ADD CONSTRAINT auth_sessions_pkey PRIMARY KEY (token_hash);
+
+
+--
+-- Name: events events_peer_seq_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.events
+    ADD CONSTRAINT events_peer_seq_key UNIQUE (peer, seq);
+
+
+--
+-- Name: events events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.events
+    ADD CONSTRAINT events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: kept_words kept_words_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -339,6 +644,14 @@ ALTER TABLE ONLY public.kept_words
 
 ALTER TABLE ONLY public.note_groups
     ADD CONSTRAINT note_groups_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: note_sync note_sync_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.note_sync
+    ADD CONSTRAINT note_sync_pkey PRIMARY KEY (note_id);
 
 
 --
@@ -382,6 +695,14 @@ ALTER TABLE ONLY public.papers
 
 
 --
+-- Name: peers peers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.peers
+    ADD CONSTRAINT peers_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -403,6 +724,30 @@ ALTER TABLE ONLY public.subtask_completions
 
 ALTER TABLE ONLY public.subtasks
     ADD CONSTRAINT subtasks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sync_clock sync_clock_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sync_clock
+    ADD CONSTRAINT sync_clock_pkey PRIMARY KEY (only_row);
+
+
+--
+-- Name: sync_identity sync_identity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sync_identity
+    ADD CONSTRAINT sync_identity_pkey PRIMARY KEY (only_row);
+
+
+--
+-- Name: sync_lww sync_lww_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sync_lww
+    ADD CONSTRAINT sync_lww_pkey PRIMARY KEY (key);
 
 
 --
@@ -446,6 +791,20 @@ ALTER TABLE ONLY public.tests
 
 
 --
+-- Name: events_lamport; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX events_lamport ON public.events USING btree (lamport, peer);
+
+
+--
+-- Name: events_subject; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX events_subject ON public.events USING btree (subject);
+
+
+--
 -- Name: note_groups_sibling_section_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -457,6 +816,13 @@ CREATE UNIQUE INDEX note_groups_sibling_section_name ON public.note_groups USING
 --
 
 CREATE UNIQUE INDEX paper_folders_name ON public.paper_folders USING btree (lower(name));
+
+
+--
+-- Name: peers_one_self; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX peers_one_self ON public.peers USING btree (is_self) WHERE is_self;
 
 
 --
@@ -478,6 +844,133 @@ CREATE INDEX test_attempts_test_id ON public.test_attempts USING btree (test_id,
 --
 
 CREATE UNIQUE INDEX test_folders_name ON public.test_folders USING btree (lower(name));
+
+
+--
+-- Name: events events_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER events_announce AFTER INSERT ON public.events FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: kept_words kept_words_record; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER kept_words_record AFTER INSERT ON public.kept_words FOR EACH ROW EXECUTE FUNCTION public.argonaut_record_word();
+
+
+--
+-- Name: note_groups note_groups_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_groups_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.note_groups FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: note_groups note_groups_record; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_groups_record AFTER INSERT OR DELETE OR UPDATE ON public.note_groups FOR EACH ROW EXECUTE FUNCTION public.argonaut_record_group();
+
+
+--
+-- Name: notes notes_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notes_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.notes FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: notes notes_record; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notes_record AFTER INSERT OR DELETE OR UPDATE ON public.notes FOR EACH ROW EXECUTE FUNCTION public.argonaut_record_note();
+
+
+--
+-- Name: paper_folders paper_folders_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER paper_folders_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.paper_folders FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: paper_folders paper_folders_record; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER paper_folders_record AFTER INSERT OR DELETE OR UPDATE ON public.paper_folders FOR EACH ROW EXECUTE FUNCTION public.argonaut_record_paper_folder();
+
+
+--
+-- Name: papers papers_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER papers_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.papers FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: papers papers_record; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER papers_record AFTER INSERT OR DELETE OR UPDATE ON public.papers FOR EACH ROW EXECUTE FUNCTION public.argonaut_record_paper();
+
+
+--
+-- Name: subtask_completions subtask_completions_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER subtask_completions_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.subtask_completions FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: subtasks subtasks_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER subtasks_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.subtasks FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: task_completions task_completions_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER task_completions_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.task_completions FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: tasks tasks_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER tasks_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.tasks FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: test_attempts test_attempts_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER test_attempts_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.test_attempts FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: test_folders test_folders_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER test_folders_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.test_folders FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: tests tests_announce; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER tests_announce AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.tests FOR EACH STATEMENT EXECUTE FUNCTION public.argonaut_notify_change();
+
+
+--
+-- Name: events events_peer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.events
+    ADD CONSTRAINT events_peer_fkey FOREIGN KEY (peer) REFERENCES public.peers(id);
 
 
 --
@@ -529,6 +1022,14 @@ ALTER TABLE ONLY public.subtasks
 
 
 --
+-- Name: sync_clock sync_clock_self_peer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sync_clock
+    ADD CONSTRAINT sync_clock_self_peer_fkey FOREIGN KEY (self_peer) REFERENCES public.peers(id);
+
+
+--
 -- Name: task_completions task_completions_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -568,4 +1069,7 @@ ALTER TABLE ONLY public.tests
 INSERT INTO public.schema_migrations (name) VALUES
   ('0001_baseline.sql'),
   ('0002_paper_files_external.sql'),
-  ('0003_agent_skills.sql');
+  ('0003_agent_skills.sql'),
+  ('0004_change_notifications.sql'),
+  ('0005_auth_sessions.sql'),
+  ('0006_sync.sql');

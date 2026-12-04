@@ -33,6 +33,8 @@ interface NoteTreeProps {
   notes: Note[];
   groups: NoteGroup[];
   activeNoteId: string | null;
+  // Notes in a merge review, with what to say about them ("in review", "waiting for Ubuntu").
+  badges: ReadonlyMap<string, string>;
   collapsed: ReadonlySet<string>;
   // What's being dragged, shared by both sections' trees so a note can go from one to the other.
   dragged: MutableRefObject<Dragged | null>;
@@ -188,6 +190,7 @@ export function NoteTree({
   notes,
   groups,
   activeNoteId,
+  badges,
   collapsed,
   dragged,
   creatingTopLevel,
@@ -375,6 +378,7 @@ export function NoteTree({
           }}
         >
           {title}
+          {badges.has(note.id) && <span className="nav-item-badge">{badges.get(note.id)}</span>}
           {picked && <span className="visually-hidden">, selected</span>}
         </button>
         <button

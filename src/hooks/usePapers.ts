@@ -1,3 +1,4 @@
+import { TABLES } from "../lib/liveUpdates";
 import { useCallback, useEffect, useState } from "react";
 import { useResource } from "./useResource";
 import { LIMITS, type Paper, type PaperFolder, type PaperPatch } from "../types";
@@ -23,7 +24,7 @@ const quoted = (paper: Paper) => `“${paper.title}”`;
 // The papers and their folders, for the sidebar's Papers section and the paper tabs. Each
 // change answers with the lists, which replace these.
 export function usePapers() {
-  const { data, error: loadError, setData: apply, refresh } = useResource(fetchPapers, { failure: "unknown error" });
+  const { data, error: loadError, setData: apply, refresh } = useResource(fetchPapers, { failure: "unknown error", live: TABLES.papers, cacheKey: "argonaut.papers" });
   const papers: Paper[] | null = data?.papers ?? null;
   const folders: PaperFolder[] = data?.folders ?? [];
   // PDFs still being sent, and what happened to the last ones added.

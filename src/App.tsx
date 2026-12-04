@@ -18,7 +18,10 @@ import { Drawer } from "./components/Drawer";
 import { Icon } from "./components/Icon";
 import { useNotes } from "./hooks/useNotes";
 import { Notices, useDialogs } from "./hooks/useDialogs";
-import { useSaveConflict } from "./hooks/useSaveConflict";
+import { useReviews } from "./hooks/useReviews";
+import { MergeReviewDialog } from "./components/MergeReviewDialog";
+import { ReviewPopups } from "./components/ReviewPopups";
+import { PeersDialog } from "./components/PeersDialog";
 import { useStableList } from "./hooks/useStableList";
 import { useStableHandlers } from "./hooks/useStableHandlers";
 import { useTheme } from "./hooks/useTheme";
@@ -33,6 +36,8 @@ import { useLayoutMode } from "./hooks/useLayoutMode";
 import { useSpeech } from "./hooks/useSpeech";
 import { useAssistantChat } from "./hooks/useAssistantChat";
 import { useAssistantStatus } from "./hooks/useAssistantStatus";
+import { useSession } from "./hooks/useSession";
+import { ConnectionBar } from "./components/ConnectionBar";
 import { useGroups } from "./hooks/useGroups";
 import { useTests } from "./hooks/useTests";
 import { useFind, type FindTarget } from "./hooks/useFind";
@@ -69,12 +74,21 @@ export default function App() {
     saveStateOf,
     saveFailure,
     dismissSaveFailure,
-    conflict,
-    resolveConflict,
+    incoming,
+    resolveIncoming,
+    adopt,
+    holdNote,
+    setUnderReview,
+    savedAt,
     offlineCopyFailed,
+    saveAll,
   } = useNotes();
+  // The browser version (another machine) is text only: no assistant, speech or generated tests.
+  const session = useSession();
+  const { features } = session;
+  // Notes edited here that the database doesn't have yet: the connection bar offers to save them.
+  const unsavedCount = allNotes.filter((note) => saveStateOf(note) === "dirty").length;
   const { confirm, notify } = useDialogs();
-  useSaveConflict(conflict, allNotes, resolveConflict);
   const { groups, createGroup, renameGroup, moveGroup, deleteGroup } = useGroups();
   const testsState = useTests();
   const papersState = usePapers();
@@ -96,6 +110,23 @@ export default function App() {
   // On medium and narrow screens the panels open over the document instead of beside it.
   const [drawer, setDrawer] = useState<"nav" | "panel" | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [peersOpen, setPeersOpen] = useState(false);
+  const openPeers = useCallback(() => {
+    setPeersOpen(true);
+    setDrawer(null);
+  }, []);
+  // Merge reviews: between peers (only the Argonaut window is one), and of changes that came in
+  // while this window kept its own text of a note.
+  const reviews = useReviews({
+    peer: session.local,
+    notes: allNotes,
+    incoming,
+    savedAt,
+    adopt,
+    resolveIncoming,
+    setUnderReview,
+    onError: notify,
+  });
   const searchRef = useRef<HTMLInputElement | null>(null);
   // The document area, and the writing area in it when a note is being written: what Find
   // searches.
@@ -113,6 +144,9 @@ export default function App() {
   const activeNote = activeNoteId ? (allNotes.find((note) => note.id === activeNoteId) ?? null) : null;
   const activePaper = activePaperId ? (papersState.papers?.find((paper) => paper.id === activePaperId) ?? null) : null;
   const activeView = tabs.activeView;
+  // The note being written keeps its text while changes come in; they wait for review.
+  const heldNoteId = current?.kind === "note" ? activeNoteId : null;
+  useEffect(() => holdNote(heldNoteId), [heldNoteId, holdNote]);
   // The work behind the open view, unless it has since been deleted.
   const activeWork = activeView ? groups.find((group) => group.id === activeView.groupId) : undefined;
 
@@ -131,9 +165,9 @@ export default function App() {
   // The conversation and the voice outlive the panel, so closing it loses nothing.
   const chat = useAssistantChat(noteForAssistant);
   const speech = useSpeech();
-  const assistant = useAssistantStatus();
+  const assistant = useAssistantStatus(features.assistant);
 
-  const panelInline = layout === "wide" && preferences.panelOpen;
+  const panelInline = features.assistant && layout === "wide" && preferences.panelOpen;
   const panelShown = panelInline || drawer === "panel";
 
   useEffect(() => {
@@ -463,6 +497,8 @@ export default function App() {
       recentNotes={recentOutline}
       loaded={loaded}
       activeNoteId={activeNoteId}
+      reviewBadges={reviews.badges}
+      onOpenPeers={session.local ? openPeers : undefined}
       query={search.query}
       theme={theme}
       searchRef={searchRef}
@@ -509,7 +545,7 @@ export default function App() {
           </button>
         ))}
       </div>
-      {speech.isSupported && (
+      {features.voice && speech.isSupported && (
         <button
           type="button"
           className="tool-btn"
@@ -619,6 +655,7 @@ export default function App() {
       )}
 
       <main className="editor-pane" ref={paneRef}>
+        <ConnectionBar unsaved={unsavedCount} onSaveAll={saveAll} />
         <TabStrip
           noteTabs={noteTabs}
           paperTabs={paperTabs}
@@ -641,7 +678,7 @@ export default function App() {
           onShow={showTab}
           onClose={tabs.close}
           onNewNote={handleNewNote}
-          actions={panelToggle}
+          actions={features.assistant ? panelToggle : undefined}
         />
         {find.open && <FindPanel find={find} />}
         {/* Kept mounted while hidden, so a test in progress survives a look at a note. */}
@@ -650,6 +687,7 @@ export default function App() {
             notes={allNotes}
             groups={groups}
             assistant={assistant.status}
+            canGenerate={features.generateTests}
             testsState={testsState}
             testToStart={testToStart}
             onTestStarted={clearTestToStart}
@@ -659,22 +697,35 @@ export default function App() {
         {page()}
       </main>
 
-      {panelInline ? (
-        panel
-      ) : (
-        <Drawer side="right" open={drawer === "panel"} label="Assistant and history" onClose={closeDrawer}>
-          {panel}
-        </Drawer>
-      )}
+      {features.assistant &&
+        (panelInline ? (
+          panel
+        ) : (
+          <Drawer side="right" open={drawer === "panel"} label="Assistant and history" onClose={closeDrawer}>
+            {panel}
+          </Drawer>
+        ))}
 
       <AssistantSetup
-        open={setupOpen}
+        open={features.assistant && setupOpen}
         status={assistant.status}
         onCheck={assistant.refresh}
         onClose={() => setSetupOpen(false)}
       />
-      {/* Pop-ups at the document's lower edge: task news, and below it a save that failed. */}
+      <PeersDialog open={session.local && peersOpen} onClose={() => setPeersOpen(false)} />
+      {reviews.open && (
+        <MergeReviewDialog
+          key={`${reviews.open.item.noteId}:${reviews.open.proposal ?? ""}`}
+          review={reviews.open}
+          busy={reviews.busy}
+          onAccept={reviews.acceptAsIs}
+          onConfirm={reviews.confirmMerge}
+          onLater={reviews.later}
+        />
+      )}
+      {/* Pop-ups at the document's lower edge: changes to review, task news, and a save that failed. */}
       <div className="toast-stack">
+        <ReviewPopups items={reviews.items} onReview={(item) => void reviews.show(item)} />
         <MissionToasts />
         <Notices />
         <SaveAlert

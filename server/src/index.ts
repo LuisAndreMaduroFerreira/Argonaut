@@ -1,7 +1,9 @@
 import { createApp } from "./app.js";
 import { sweepImages } from "./attachments.js";
+import { sweepSessions } from "./auth.js";
 import { configFromEnv } from "./config.js";
 import { migrate, pool } from "./db.js";
+import { startSyncServer, startSyncWorker } from "./sync.js";
 
 const port = Number(process.env.PORT ?? 8787);
 // How long requests in progress get to finish when the container is asked to stop. Docker
@@ -23,12 +25,30 @@ async function main(): Promise<void> {
   const applied = await migrate();
   if (applied.length > 0) console.log(`database updated: ${applied.join(", ")}`);
 
-  const server = createApp(configFromEnv()).listen(port, () => {
+  const config = configFromEnv();
+  const app = createApp(config);
+  const server = app.listen(port, () => {
     console.log(`argonaut-api listening on :${port}`);
   });
 
+  // The sync connector: other peers connect to the TLS port; the worker catches up with them.
+  let stopSync = () => {};
+  if (config.sync.port > 0) {
+    const syncServer = await startSyncServer(config.sync);
+    const stopWorker = startSyncWorker(config.sync);
+    stopSync = () => {
+      stopWorker();
+      syncServer.close();
+    };
+    console.log(`sync connector listening on :${config.sync.port}`);
+  }
+
   void tidyImages();
   setInterval(() => void tidyImages(), DAY_MS).unref();
+  // Sessions past their 30 idle or 90 total days are already refused; this clears them out.
+  const tidySessions = () => sweepSessions().catch((error: unknown) => console.error("Couldn't tidy sessions:", error));
+  void tidySessions();
+  setInterval(() => void tidySessions(), DAY_MS).unref();
 
   // `docker compose stop` and a new deploy send SIGTERM. Stop taking requests, let the ones in
   // progress finish (a save, an upload), then close the database connections.
@@ -45,8 +65,11 @@ async function main(): Promise<void> {
       clearTimeout(giveUp);
       void pool.end().finally(() => process.exit(0));
     });
-    // Connections a browser is only keeping open for later hold nothing up.
+    // Connections a browser is only keeping open for later hold nothing up, and neither do
+    // live-update streams, which never finish on their own.
     server.closeIdleConnections();
+    (app.locals.closeStreams as () => void)();
+    stopSync();
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));

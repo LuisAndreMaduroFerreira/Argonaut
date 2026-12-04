@@ -16,3 +16,13 @@ launcher/packages/
 
 # Local Claude Code state
 .claude/settings.local.json
+
+# Sharing with the second machine: keys and passwords (scripts/share-windows.ps1)
+share/
+linux/ubuntu.env
+
+# Tests written by the argonaut-tests skill, before they are imported
+generated-tests/
+
+# The built web app, when the API is run outside Docker (README: own PostgreSQL)
+server/public/
