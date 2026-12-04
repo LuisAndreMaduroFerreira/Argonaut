@@ -2,7 +2,7 @@
 
 ![Argonaut in dark mode: the sidebar with Notes, Works, Papers, Tests and Agent Skills, a new note open in the editor, and the Assistant panel on the right](documentation/images/argonaut.webp)
 
-A voice-first knowledge vault for Windows: notes in Markdown with `[[wikilinks]]`, books
+A voice-first knowledge vault for Windows and Ubuntu: notes in Markdown with `[[wikilinks]]`, books
 written a page at a time, PDF papers, self-tests with scores and weekly missions, daily
 tasks, and an AI assistant you can talk to. It runs on your own PC, in its own window, with
 your data in a local PostgreSQL database.
@@ -48,15 +48,18 @@ flowchart LR
 | `server/` | The API and web server: Node 24, Express, `pg`; schema changes in `server/migrations/` |
 | `spell/` | The spell-check service (hunspell dictionaries) |
 | `whisper/` | The speech-recognition service: whisper.cpp v1.9.5 with the multilingual `base` model |
-| `launcher/` | `Argonaut.exe`: starts Docker and the containers, then shows the app in a WebView2 window |
+| `launcher/` | `Argonaut.exe` (Windows, WebView2) and `argonaut.py` (Linux, GTK and WebKitGTK): start Docker and the containers, then show the app in its own window |
 | `database/` | The schema as one SQL file, and scripts to install it on your own PostgreSQL |
-| `scripts/` | The installer |
+| `scripts/` | The installers: `install.ps1` (Windows) and `install.sh` (Ubuntu) |
 | `docker-compose.yml` | The four containers, bound to this PC only (127.0.0.1 and ::1) |
 
 The ports are only reachable from the PC itself: the API has no sign-in, so it must never be
 exposed to a network.
 
-## Requirements
+## Requirements on Windows
+
+For Ubuntu, see [Install on Ubuntu](#install-on-ubuntu).
+
 
 - Windows 10 or 11, 64-bit
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) with the WSL 2 backend
@@ -68,7 +71,7 @@ exposed to a network.
 
 Node.js is only needed for development: the containers build the app themselves.
 
-## Install
+## Install on Windows
 
 ```powershell
 git clone <this repository> argonaut
@@ -98,6 +101,54 @@ Options: `-LlmApiKey <key>`, `-WithStarterTasks` (three example tasks in Mission
 From then on, start Argonaut from the shortcut. Every launch wakes Docker if needed, runs
 `docker compose up -d --build` (which rebuilds only what changed), waits for the API, and
 opens the window. `Argonaut.exe --stop` stops the containers.
+
+## Install on Ubuntu
+
+Needs Ubuntu 22.04 or newer (or another Debian-based Linux), 64-bit, about 3 GB of disk for the
+images, and an internet connection for the first build. Docker Engine, its Compose plugin,
+curl, and GTK 3 with WebKitGTK for Python (for the app's window; Ubuntu's desktop already has
+them) are installed by the script if they're missing. No browser and no Node.js are needed.
+
+```bash
+git clone <this repository> argonaut
+cd argonaut
+bash scripts/install.sh
+```
+
+The installer:
+
+1. Checks for curl, Docker Engine and the Compose plugin, and the window's GTK and WebKitGTK,
+   and offers to install whatever is missing from Ubuntu's own packages (`docker.io`,
+   `docker-compose-v2`, `docker-buildx`, `python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1`)
+   with `sudo apt-get`. It starts the Docker service and offers to add you to the `docker` group;
+   if your login predates that group, it carries on under the group with `sg docker`, or with
+   `sudo docker` where the system has no `sg` (Ubuntu 26.04). Log out and back in once
+   afterwards, so the launcher can reach Docker on its own.
+2. Writes `.env` from `.env.example`, like the Windows installer: it asks for the assistant's
+   key (Enter skips it, and the key isn't echoed), sets a random `POSTGRES_PASSWORD` for a new
+   database, and makes the file readable only by you. An existing `.env` is kept.
+3. Builds and starts the four containers with `docker compose up -d --build`, and waits until
+   `http://localhost:8787/api/health` answers.
+4. Adds **Argonaut** to the app menu (`~/.local/share/applications/app.argonaut.Argonaut.desktop`) and puts
+   an icon on the desktop, marked as trusted so GNOME will launch it.
+
+Options: `--llm-api-key <key>`, `--with-starter-tasks` and `--no-shortcut`. The script is safe
+to run again.
+
+From then on, start Argonaut from the app menu or the desktop icon, which run
+`launcher/argonaut.py`. Like `Argonaut.exe`, it shows a splash while it runs
+`docker compose up -d --build` and waits for the API, then shows the app in a window of its
+own, drawn by WebKitGTK: no browser is involved. Starting it again brings the open window to
+the front, the window keeps its size between runs, links out of the app open in your
+everyday browser, and exports ask where to save (starting in Downloads). Errors show on the
+splash with **Try again**, and everything is logged to `~/.cache/argonaut/launcher.log`.
+`launcher/argonaut.py --stop`, or **Stop Argonaut's services** in the icon's right-click
+menu, stops the containers; closing the window leaves them running, as on Windows.
+`ARGONAUT_DEVTOOLS=1` turns on the web inspector.
+
+For now the Linux window has no voice input (it offers the page no microphone) and no
+read-aloud (WebKitGTK has no voices), and there's no **Add desktop icon** button (that's the
+Windows window's). Everything else works as on Windows.
 
 ## The database
 
@@ -172,6 +223,7 @@ committed.
 ```powershell
 .\Argonaut.exe                       # start everything and open the window
 .\Argonaut.exe --stop                # stop the containers
+launcher/argonaut.py [--stop]        # the same on Linux
 docker compose ps                    # what's running
 docker compose logs -f argonaut-api  # the API's log
 
@@ -211,7 +263,7 @@ touch the real `argonaut` database.
   memory only while they're processed, and are never stored or logged.
 - Only the assistant leaves the PC: your question, recent conversation and the task list go to
   the LLM endpoint in `.env`, if you configure one.
-- Read-aloud uses the voices Windows offers to the window.
+- Read-aloud uses the voices Windows offers to the window (the Linux window has none yet).
 
 ## License
 
