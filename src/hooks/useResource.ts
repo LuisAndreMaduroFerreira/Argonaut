@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import { errorMessage } from "../lib/api";
+import { onChange } from "../lib/liveUpdates";
+import { readStorage, writeStorage } from "../lib/storage";
 import { useLatest } from "./useLatest";
 
 // Data loaded from the API: fetched on mount, fetched again whenever the window regains focus
@@ -32,9 +34,30 @@ function notifyFocus() {
 
 export function useResource<T>(
   load: () => Promise<T>,
-  { failure = "Couldn't load", refreshOnFocus = true }: { failure?: string; refreshOnFocus?: boolean } = {},
+  {
+    failure = "Couldn't load",
+    refreshOnFocus = true,
+    live = [],
+    cacheKey,
+  }: {
+    failure?: string;
+    refreshOnFocus?: boolean;
+    // Tables whose changes, made anywhere, fetch it again (see lib/liveUpdates).
+    live?: readonly string[];
+    // Kept on the device too, so the browser version shows the last state while the Windows
+    // PC can't be reached. Read-only then: changes need the server.
+    cacheKey?: string;
+  } = {},
 ): Resource<T> {
-  const [data, setDataState] = useState<T | null>(null);
+  const [data, setDataState] = useState<T | null>(() => {
+    if (!cacheKey) return null;
+    try {
+      const raw = readStorage(cacheKey);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  });
   const [error, setError] = useState<string | null>(null);
   const loadRef = useLatest(load);
   // Bumped by every fetch and every direct change; an answer to an older fetch is dropped.
@@ -48,10 +71,11 @@ export function useResource<T>(
       if (asked !== version.current) return;
       setDataState(next);
       setError(null);
+      if (cacheKey) writeStorage(cacheKey, JSON.stringify(next));
     } catch (cause) {
       if (asked === version.current) setError(errorMessage(cause, failure));
     }
-  }, [loadRef, failure]);
+  }, [loadRef, failure, cacheKey]);
 
   const setData = useCallback((next: SetStateAction<T | null>) => {
     version.current += 1;
@@ -64,6 +88,12 @@ export function useResource<T>(
     if (!refreshOnFocus) return;
     return onWindowFocus(() => void refresh());
   }, [refresh, refreshOnFocus]);
+
+  const liveKey = live.join(",");
+  useEffect(() => {
+    if (liveKey === "") return;
+    return onChange(liveKey.split(","), () => void refresh());
+  }, [refresh, liveKey]);
 
   return { data, error, setData, refresh };
 }

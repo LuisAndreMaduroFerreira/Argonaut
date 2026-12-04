@@ -10,6 +10,7 @@ import {
 import { pool, withTransaction } from "./db.js";
 import { InputError } from "./errors.js";
 import { isObject, isUuid, readLine } from "./input.js";
+import { codeContains } from "../../shared/codeAnswers.js";
 import { archiveSubtask, archiveTask, completeSubtask, createTask } from "./tasks.js";
 
 // Tests are written (or generated) as JSON and imported whole. The format is forgiving where
@@ -27,6 +28,12 @@ const LIMITS = {
   question: 1000,
   answer: 300,
   explanation: 1000,
+  // A code question's solutions, starter and checks hold whole programs, not one line.
+  code: 4000,
+  solutions: 5,
+  checks: 20,
+  check: 200,
+  language: 30,
   errorsShown: 5,
 } as const;
 
@@ -35,6 +42,7 @@ export type TestDraft = Omit<TestDetail, "id">;
 
 const CHOICE_TYPES = new Set(["choice", "multiple_choice", "multiple-choice", "multiplechoice", "mcq"]);
 const OPEN_TYPES = new Set(["open", "open_answer", "open-answer", "text", "short_answer"]);
+const CODE_TYPES = new Set(["code", "code_answer", "code-answer", "snippet"]);
 
 // A field of a test file. Unlike a single-line name (readLine), its text keeps its line
 // breaks, so a question can show code, and numbers are accepted as text, so maths answers can
@@ -53,11 +61,45 @@ function readField(value: unknown, where: string, name: string, max: number, req
   return text;
 }
 
-function readAnswers(value: unknown, where: string, maxItems: number): string[] {
+function readAnswers(value: unknown, where: string, maxItems: number, maxLength: number = LIMITS.answer): string[] {
   const items = Array.isArray(value) ? value : [value];
   if (items.length === 0) throw new InputError(`${where}: "answer" is empty`);
   if (items.length > maxItems) throw new InputError(`${where}: "answer" lists more than ${maxItems} values`);
-  return items.map((item) => readField(item, where, "answer", LIMITS.answer));
+  return items.map((item) => readField(item, where, "answer", maxLength));
+}
+
+// Code keeps its indentation: only blank lines around it go, never the leading spaces of its
+// first line.
+function readCode(value: unknown, where: string, name: string, required: boolean): string {
+  const text = readField(value, where, name, LIMITS.code, required);
+  if (typeof value !== "string") return text;
+  return value.replace(/^\s*\n/, "").replace(/\s+$/, "");
+}
+
+function parseCodeQuestion(
+  raw: Record<string, unknown>,
+  question: string,
+  explanation: string,
+  where: string,
+): TestQuestion {
+  if (raw.options !== undefined) throw new InputError(`${where}: a code question can't have options`);
+  const language = readField(raw.language ?? "rust", where, "language", LIMITS.language).toLowerCase();
+  const answerValue = raw.answer ?? raw.answers;
+  const solutions: unknown[] = Array.isArray(answerValue) ? answerValue : [answerValue];
+  if (solutions.length === 0) throw new InputError(`${where}: "answer" is empty`);
+  if (solutions.length > LIMITS.solutions) throw new InputError(`${where}: "answer" lists more than ${LIMITS.solutions} solutions`);
+  const answer = solutions.map((solution) => readCode(solution, where, "answer", true));
+  const starter = readCode(raw.starter, where, "starter", false);
+  const rawChecks = raw.checks ?? [];
+  if (!Array.isArray(rawChecks)) throw new InputError(`${where}: "checks" must be a list`);
+  if (rawChecks.length > LIMITS.checks) throw new InputError(`${where}: more than ${LIMITS.checks} checks`);
+  const checks = rawChecks.map((check, index) => readField(check, where, `check ${index + 1}`, LIMITS.check));
+  for (const check of checks) {
+    if (!answer.some((solution) => codeContains(solution, check))) {
+      throw new InputError(`${where}: no solution contains the check "${check}"`);
+    }
+  }
+  return { type: "code", question, language, starter, answer: [...new Set(answer)], checks, explanation };
 }
 
 function readFlag(value: unknown, where: string, name: string, fallback: boolean): boolean {
@@ -74,9 +116,10 @@ function parseQuestion(raw: unknown, where: string): TestQuestion {
   if (answerValue === undefined) throw new InputError(`${where}: "answer" is missing`);
 
   const declared = typeof raw.type === "string" ? raw.type.trim().toLowerCase() : undefined;
-  if (declared !== undefined && !CHOICE_TYPES.has(declared) && !OPEN_TYPES.has(declared)) {
-    throw new InputError(`${where}: unknown type "${String(raw.type)}" (use "choice" or "open")`);
+  if (declared !== undefined && !CHOICE_TYPES.has(declared) && !OPEN_TYPES.has(declared) && !CODE_TYPES.has(declared)) {
+    throw new InputError(`${where}: unknown type "${String(raw.type)}" (use "choice", "open" or "code")`);
   }
+  if (declared !== undefined && CODE_TYPES.has(declared)) return parseCodeQuestion(raw, question, explanation, where);
   const isChoice = declared !== undefined ? CHOICE_TYPES.has(declared) : raw.options !== undefined;
 
   if (!isChoice) {
@@ -281,6 +324,7 @@ interface SummaryRow {
   folder_id: string | null;
   question_count: number;
   open_count: number;
+  code_count: number;
   attempts: number;
   last_attempt: { score: number; total: number; finished_at: string } | null;
   best_percent: number | null;
@@ -291,6 +335,7 @@ export async function listTests(): Promise<TestSummary[]> {
     `SELECT t.id, t.title, t.description, t.folder_id,
             jsonb_array_length(t.questions) AS question_count,
             (SELECT count(*)::int FROM jsonb_array_elements(t.questions) q WHERE q->>'type' = 'open') AS open_count,
+            (SELECT count(*)::int FROM jsonb_array_elements(t.questions) q WHERE q->>'type' = 'code') AS code_count,
             (SELECT count(*)::int FROM test_attempts a WHERE a.test_id = t.id) AS attempts,
             (SELECT json_build_object('score', a.score, 'total', a.total, 'finished_at', a.finished_at)
              FROM test_attempts a WHERE a.test_id = t.id
@@ -307,6 +352,7 @@ export async function listTests(): Promise<TestSummary[]> {
     folderId: row.folder_id,
     questionCount: row.question_count,
     openCount: row.open_count,
+    codeCount: row.code_count,
     attempts: row.attempts,
     last: row.last_attempt
       ? {

@@ -35,7 +35,7 @@ const SECTIONS: Section[] = [
       { trigger: { keys: [MOD_KEY, "/"] }, action: "Open this page" },
       { trigger: { keys: ["Esc"] }, action: "In search: clear it and leave the search box" },
       { trigger: { keys: ["Esc"] }, action: "Close an open drawer, the side panel overlay or a dialog" },
-      { trigger: { keys: ["Enter"] }, action: "In a question (Delete…? Changed in another window): pick the highlighted answer" },
+      { trigger: { keys: ["Enter"] }, action: "In a question (Delete…?): pick the highlighted answer" },
       { trigger: { keys: ["Esc"] }, action: "In a question: cancel, or Decide later" },
       { trigger: { gesture: "Click a notice at the bottom edge" }, action: "Dismiss it" },
       { trigger: { keys: ["Tab"] }, action: "Move between controls; the focused one gets a gold outline" },
@@ -102,6 +102,14 @@ const SECTIONS: Section[] = [
       },
       { trigger: { gesture: "The bar under the notes" }, action: "Open, Move to… or Delete the selected notes, or clear the selection" },
       { trigger: { keys: ["Esc"] }, action: "In the sidebar: clear the selection" },
+    ],
+  },
+  {
+    title: "Reviewing incoming changes",
+    rows: [
+      { trigger: { gesture: "Click Mine, Theirs or Both" }, action: "On a change: keep your text, take the incoming one, or keep both" },
+      { trigger: { keys: [MOD_KEY, "Enter"] }, action: "Confirm the merge (or accept it as is, when nothing was changed)" },
+      { trigger: { keys: ["Esc"] }, action: "Decide later: the pop-up stays until the review is done" },
     ],
   },
   {
@@ -247,6 +255,16 @@ const SECTIONS: Section[] = [
       { trigger: { keys: ["Enter"] }, action: "In an answer box: check the answer; Enter again for the next question" },
       { trigger: { keys: ["Space"] }, action: "Pick the option that has focus" },
       { trigger: { gesture: "I was right — count it" }, action: "Count an open answer the grading marked wrong" },
+      { trigger: { keys: [MOD_KEY, "Enter"] }, action: "In a code answer: check it (Enter alone starts a new line)" },
+      {
+        trigger: { keys: ["Tab"] },
+        action: "In a code answer: indent by four spaces; Shift+Tab takes them away; Enter keeps the indent",
+      },
+      { trigger: { gesture: "Esc, then Tab" }, action: "In a code answer: leave the editor" },
+      {
+        trigger: { gesture: "Mine does the same — count it" },
+        action: "Count code that differs from the model solution but does the same",
+      },
       { trigger: { gesture: "quit" }, action: "Leave the test without saving a score" },
     ],
   },

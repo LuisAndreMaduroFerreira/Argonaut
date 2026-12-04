@@ -6,7 +6,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "**/dist", "**/node_modules", "tools", "launcher"] },
+  { ignores: ["dist", "**/dist", "**/node_modules", "server/public", "tools", "launcher"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -17,6 +17,10 @@ export default tseslint.config(
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
     },
+  },
+  {
+    files: ["public/sw.js"],
+    languageOptions: { globals: globals.serviceworker },
   },
   {
     files: ["server/**/*.{ts,mjs}", "spell/**/*.ts", "shared/**/*.ts", "*.config.{js,ts}"],

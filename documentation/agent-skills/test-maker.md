@@ -82,7 +82,11 @@ that breaks it is refused whole.
 | `questions` | yes | A list of 1 to 200 questions. |
 | `question` | yes | Up to 1000 characters. |
 | `options` | for multiple choice | 2 to 10 options, all different (case is ignored when comparing), each up to 300 characters. |
-| `answer` | yes | See the two kinds below. Each value is up to 300 characters. |
+| `answer` | yes | See the kinds below. Each value is up to 300 characters; a code solution up to 4000. |
+| `type` | for code | `"code"` for a question answered by writing code. Choice and open need no `type`. |
+| `language` | no | Code only: the language written, default `rust`. |
+| `starter` | no | Code only: what the editor opens with, up to 4000 characters. |
+| `checks` | no, but write some | Code only: up to 20 pieces of code a right answer contains, each up to 200 characters. |
 | `explanation` | no, but always write one | Up to 1000 characters, shown after answering. |
 
 ### Multiple choice
@@ -104,6 +108,22 @@ that breaks it is refused whole.
     digits and words ("3", "three"), common spellings, and the answer without accents when
     learners often leave them out.
 - If an answer can't be pinned down to a few short forms, make the question multiple choice.
+
+### Code answer
+
+- A question with `"type": "code"` is answered by writing code in an editor. Nothing runs it:
+  Argonaut compares texts.
+- `answer` is the model solution, or a list of up to 5 solutions, written with `
+` line breaks
+  and four-space indents.
+- Grading ignores comments, line breaks and spacing around symbols. Code that then equals a
+  solution is correct. Anything else shows the model solution beside the learner's code, and the
+  learner decides whether theirs does the same.
+- So ask for something small and well defined: one function, one `impl`, one `match`, a struct
+  definition. Give its signature in `starter`, so learners write the same shape.
+- `checks` list the pieces a right answer must contain, such as `"impl Display for"` or
+  `".map("`. The learner sees each as ✓ or ✗. Every check must appear in at least one solution,
+  or the file is refused. Keep them short, and only list what every right answer needs.
 
 ### Code and formatting
 
@@ -142,6 +162,8 @@ sidebar's Tests section and a weekly mission with a subtask for each test.
 - [ ] Every multiple-choice `answer` is copied exactly from that question's `options`.
 - [ ] Every question with more than one correct option says "Choose all that apply".
 - [ ] No open question has `options`; each lists all the reasonable spellings of its answer.
+- [ ] Every code question has `"type": "code"`, a `starter` with the signature, a solution that
+      compiles, and `checks` that every right answer contains.
 - [ ] Options within a question are all different.
 - [ ] The number of questions and the share of open answers match the prompt, or the defaults.
 - [ ] Every fact is correct, and no two questions test the same thing.

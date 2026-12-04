@@ -181,9 +181,20 @@ export interface TestFolder {
 }
 
 // A choice question's answer lists the correct options; an open one's lists accepted answers.
+// A code question is answered by writing code: its answer lists model solutions, `starter` is
+// what the editor opens with, and `checks` are pieces of code a right answer has to contain.
 export type TestQuestion =
   | { type: "choice"; question: string; options: string[]; answer: string[]; explanation: string }
-  | { type: "open"; question: string; answer: string[]; explanation: string };
+  | { type: "open"; question: string; answer: string[]; explanation: string }
+  | {
+      type: "code";
+      question: string;
+      language: string;
+      starter: string;
+      answer: string[];
+      checks: string[];
+      explanation: string;
+    };
 
 export interface TestSummary {
   id: string;
@@ -193,6 +204,7 @@ export interface TestSummary {
   folderId: string | null;
   questionCount: number;
   openCount: number;
+  codeCount: number;
   attempts: number;
   // finishedAt is an ISO date.
   last: { score: number; total: number; finishedAt: string } | null;

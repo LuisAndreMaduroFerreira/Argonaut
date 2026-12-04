@@ -10,6 +10,8 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 // Sending a large file takes longer than any other request.
 export const UPLOAD_TIMEOUT_MS = 180_000;
 
+export const SIGNED_OUT_EVENT = "argonaut:signed-out";
+
 // Nothing answered: the API's container is down, or Docker or WSL beneath it.
 export class ApiUnreachableError extends Error {
   constructor(message = "Argonaut's services aren't answering") {
@@ -71,6 +73,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, options:
     const data: unknown = await response.json().catch(() => null);
     const body = data !== null && typeof data === "object" ? (data as Record<string, unknown>) : {};
     const message = typeof body.error === "string" ? body.error : `Request failed (${response.status})`;
+    // The browser version's session ended (expired, or signed out elsewhere): the session gate
+    // asks to sign in again, over the app, so unsaved work stays where it is.
+    if (response.status === 401 && body.signedOut === true) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     throw new ApiError(response.status, message, body);
   }
   if (response.status === 204) return undefined as T;

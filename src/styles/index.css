@@ -18,4 +18,5 @@
 @import "./toasts.css"; /* Pop-ups at the bottom edge: task news, notices and the save alert. */
 @import "./tests.css"; /* The Tests tab: importing, generating and taking tests. */
 @import "./shortcuts.css"; /* The Shortcuts page. */
+@import "./session.css"; /* Signing in, and the connection bar of the browser version. */
 @import "./responsive.css"; /* Smaller screens. */

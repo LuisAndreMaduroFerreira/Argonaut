@@ -5,26 +5,19 @@ import { deleteNoteRemote, fetchNotes, saveNote } from "../lib/notesApi";
 import { orderNotesRemote } from "../lib/groupsApi";
 import { inOrder } from "../lib/groups";
 import { readStorage, writeStorage } from "../lib/storage";
+import { mergeWithServer, type NotesCache } from "../lib/notesMerge";
+import { TABLES, onChange } from "../lib/liveUpdates";
+import { proposeMerge, type NoteVersion } from "../lib/reviewsApi";
 
 const STORAGE_KEY = "knowledge-vault.notes";
 
-interface NotesCache {
-  notes: Note[];
-  // updatedAt of the copy last known to be in the database, per note id.
-  saved: Record<string, number>;
-}
 
 // The offline copy is written this long after typing pauses, rather than on every keystroke.
 const CACHE_DELAY_MS = 400;
 
-// A save turned down because another window saved the note after this one opened it.
-export interface SaveConflict {
-  noteId: string;
-  // The copy in the database now; null if it was deleted meanwhile.
-  theirs: Note | null;
-}
-
-export type ConflictChoice = "mine" | "theirs" | "both";
+// How an incoming change to a note kept here is settled in the merge review: the incoming copy
+// as it is, or a merged version.
+export type IncomingChoice = { take: "theirs" } | { merge: NoteVersion };
 
 // The latest save that didn't reach the database, for the pop-up that reports it.
 export interface SaveFailure {
@@ -88,39 +81,29 @@ function readCache(): NotesCache {
   }
 }
 
-// The cache can hold work the server has never seen, so the server list must not simply
-// replace it: unsaved new notes stay, and local edits newer than the stored copy win.
-function mergeWithServer(cache: NotesCache, remote: Note[]): NotesCache {
-  const localById = new Map(cache.notes.map((note) => [note.id, note]));
-  const remoteIds = new Set(remote.map((note) => note.id));
-
-  // A note that was saved before but is gone now was deleted from another window.
-  const unsaved = cache.notes.filter((note) => !remoteIds.has(note.id) && cache.saved[note.id] === undefined);
-
-  const saved: Record<string, number> = {};
-  const synced = remote.map((server) => {
-    saved[server.id] = server.updatedAt;
-    const local = localById.get(server.id);
-    // Unsaved edits win, but where a note is filed is stored the moment it changes, so the
-    // database has the latest word on that.
-    return local && local.updatedAt > server.updatedAt
-      ? { ...local, groupId: server.groupId, position: server.position }
-      : server;
-  });
-
-  return { notes: [...unsaved, ...synced], saved };
-}
-
 export function useNotes() {
   const [initial] = useState(readCache);
   const [notes, setNotes] = useState<Note[]>(initial.notes);
-  const [saved, setSaved] = useState<Record<string, number>>(initial.saved);
+  const [saved, setSavedState] = useState<Record<string, number>>(initial.saved);
+  // Counts every change to what's known to be saved: a save, a delete, a conflict settled. A
+  // reload that overlaps one is out of date before it lands, so it's dropped and run again.
+  const savedChanges = useRef(0);
+  const setSaved = useCallback((next: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)) => {
+    savedChanges.current += 1;
+    setSavedState(next);
+  }, []);
   const [loaded, setLoaded] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   // Every note whose last save failed, not just the latest one.
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null);
-  const [conflict, setConflict] = useState<SaveConflict | null>(null);
+  // Newer stored copies of notes this window keeps its own text of (unsaved edits, or the note
+  // being written): each waits for the merge review. By note id.
+  const [incoming, setIncoming] = useState<Record<string, Note>>({});
+  // The note being written: incoming changes wait instead of replacing its text.
+  const holdRef = useRef<string | null>(null);
+  // Notes in a review between peers: saving one makes a new proposal (the next round).
+  const underReviewRef = useRef<ReadonlySet<string>>(new Set());
   // The offline copy is the only copy of unsaved edits, so a failure to write it is reported.
   const [offlineCopyFailed, setOfflineCopyFailed] = useState(false);
   const failures = useRef(0);
@@ -148,27 +131,40 @@ export function useNotes() {
     setSaveFailure((current) => (current?.id === id ? null : current));
   }, []);
 
+  // The server's notes, merged into this window's: when it opens, and whenever a note changes
+  // anywhere (live updates). Unsaved work is never touched; see mergeWithServer.
+  const mounted = useRef(true);
+  const reload = useCallback(async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const before = savedChanges.current;
+      const remote = await fetchNotes();
+      if (!mounted.current) return;
+      if (savedChanges.current !== before) continue;
+      // Merge against the latest state so edits typed while loading survive.
+      const merged = mergeWithServer({ notes: notesRef.current, saved: savedRef.current }, remote, holdRef.current);
+      setNotes(merged.notes.length > 0 ? merged.notes : [welcomeNote()]);
+      setSavedState(merged.saved);
+      setIncoming(merged.incoming);
+      return;
+    }
+  }, []);
+
   useEffect(() => {
-    let cancelled = false;
-    fetchNotes()
-      .then((remote) => {
-        if (cancelled) return;
-        // Merge against the latest state so edits typed while loading survive.
-        const merged = mergeWithServer({ notes: notesRef.current, saved: savedRef.current }, remote);
-        setNotes(merged.notes.length > 0 ? merged.notes : [welcomeNote()]);
-        setSaved(merged.saved);
-      })
+    mounted.current = true;
+    reload()
       .catch(() => {
         // Offline: keep working from the cache.
-        if (!cancelled) setNotes((current) => (current.length > 0 ? current : [welcomeNote()]));
+        if (mounted.current) setNotes((current) => (current.length > 0 ? current : [welcomeNote()]));
       })
       .finally(() => {
-        if (!cancelled) setLoaded(true);
+        if (mounted.current) setLoaded(true);
       });
+    const stop = onChange(TABLES.notes, () => void reload().catch(() => undefined));
     return () => {
-      cancelled = true;
+      mounted.current = false;
+      stop();
     };
-  }, []);
+  }, [reload]);
 
   // Written once typing pauses, and straight away when the window is hidden or closed.
   useEffect(() => {
@@ -217,7 +213,7 @@ export function useNotes() {
       }
       return note.id;
     },
-    [reportSaveFailure],
+    [reportSaveFailure, setSaved],
   );
 
   // Files notes in a group in the order given: each goes into the group at its place in the
@@ -324,7 +320,7 @@ export function useNotes() {
       setSaved((prev) => ({ ...prev, [id]: wasSaved }));
       throw cause;
     }
-  }, []);
+  }, [setSaved]);
 
   const persistNote = useCallback(async (id: string): Promise<void> => {
     const note = notesRef.current.find((candidate) => candidate.id === id);
@@ -332,6 +328,14 @@ export function useNotes() {
     setSavingId(id);
     markFailed(id, false);
     try {
+      if (underReviewRef.current.has(id) && savedRef.current[id] !== undefined) {
+        // Changing a note in review is the next round of it.
+        const { title, content, tags, language } = note;
+        const { updatedAt } = await proposeMerge(id, { title, content, tags, language });
+        setSaved((prev) => ({ ...prev, [id]: updatedAt }));
+        setNotes((prev) => prev.map((n) => (n.id === id && n.updatedAt === note.updatedAt ? { ...n, updatedAt } : n)));
+        return;
+      }
       // The stored copy this window last saw, so a newer one from another window isn't overwritten.
       const { note: stored } = await saveNote(note, savedRef.current[id] ?? null);
       setSaved((prev) => ({ ...prev, [id]: note.updatedAt }));
@@ -340,68 +344,106 @@ export function useNotes() {
     } catch (cause) {
       markFailed(id, true);
       if (cause instanceof ApiError && cause.status === 409) {
-        setConflict({ noteId: id, theirs: (cause.data.note as Note | null | undefined) ?? null });
+        const theirs = (cause.data.note as Note | null | undefined) ?? null;
+        if (theirs) {
+          // Changed elsewhere since this window last saved it: the merge review settles it.
+          setIncoming((prev) => ({ ...prev, [id]: theirs }));
+        } else {
+          // Deleted elsewhere: the text here is the newest there is, so the note comes back.
+          setSaved((prev) => {
+            const next = { ...prev };
+            delete next[id];
+            savedRef.current = next;
+            return next;
+          });
+          markFailed(id, false);
+          void persistNoteRef.current(id);
+        }
       } else {
         reportSaveFailure(id, cause);
       }
     } finally {
       setSavingId((prev) => (prev === id ? null : prev));
     }
-  }, [markFailed, reportSaveFailure]);
+  }, [markFailed, reportSaveFailure, setSaved]);
+  const persistNoteRef = useRef(persistNote);
+  persistNoteRef.current = persistNote;
 
-  // How a conflict ends: this window's text replaces the other ("mine"), the other window's
-  // replaces this one ("theirs"), or this window's text goes into a new note and the original
-  // takes the other window's text ("both"). null leaves it unsaved, to decide later.
-  const resolveConflict = useCallback(
-    async (choice: ConflictChoice | null): Promise<void> => {
-      const current = conflict;
-      setConflict(null);
-      if (!current || choice === null) return;
-      const { noteId, theirs } = current;
+  // Every note edited here and not yet in the database, one after another: for when the
+  // Windows PC is back after the browser version kept changes on this device.
+  const saveAll = useCallback(async (): Promise<void> => {
+    const unsaved = notesRef.current.filter((note) => savedRef.current[note.id] !== note.updatedAt);
+    for (const note of unsaved) await persistNote(note.id);
+  }, [persistNote]);
+
+  // A version stored by a review (a merge or an accepted one) becomes this window's copy.
+  const adopt = useCallback(
+    (note: Note) => {
+      markFailed(note.id, false);
+      setIncoming((prev) => {
+        if (!(note.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[note.id];
+        return next;
+      });
+      setNotes((prev) => (prev.some((n) => n.id === note.id) ? prev.map((n) => (n.id === note.id ? note : n)) : [note, ...prev]));
+      setSaved((prev) => ({ ...prev, [note.id]: note.updatedAt }));
+    },
+    [markFailed, setSaved],
+  );
+
+  // How an incoming change ends. Taking it as it is replaces the text here. A merge of a note
+  // with no unsaved edits here is just an edit of the incoming copy; with unsaved edits, it is a
+  // proposal that the peers whose edits it settles then review.
+  const resolveIncoming = useCallback(
+    async (noteId: string, choice: IncomingChoice): Promise<void> => {
+      const theirs = incoming[noteId];
       const mine = notesRef.current.find((note) => note.id === noteId);
-      if (!mine) return;
-
-      if (choice === "mine") {
-        // Saved against the copy stored now, so this save goes through.
-        const next = { ...savedRef.current };
-        if (theirs) next[noteId] = theirs.updatedAt;
-        else delete next[noteId];
-        savedRef.current = next;
-        setSaved(next);
-        await persistNote(noteId);
+      if (!theirs || !mine) return;
+      if ("take" in choice) {
+        adopt(theirs);
         return;
       }
-
-      if (choice === "both") {
-        const now = Date.now();
-        const copy: Note = {
-          ...mine,
-          id: crypto.randomUUID(),
-          title: `${mine.title.trim() || "Untitled"} (from this window)`,
-          position: nextPosition(notesRef.current, mine.groupId),
-          createdAt: now,
-          updatedAt: now,
-        };
-        notesRef.current = [copy, ...notesRef.current];
-        setNotes((prev) => [copy, ...prev]);
-        void persistNote(copy.id);
+      const base = savedRef.current[noteId];
+      const merged = choice.merge;
+      if (mine.updatedAt === base) {
+        adopt(theirs);
+        const same =
+          merged.title === theirs.title &&
+          merged.content === theirs.content &&
+          merged.language === theirs.language &&
+          merged.tags.join("\n") === theirs.tags.join("\n");
+        if (!same) {
+          const edited = { ...theirs, ...merged, updatedAt: Date.now() };
+          notesRef.current = notesRef.current.map((note) => (note.id === noteId ? edited : note));
+          setNotes((prev) => prev.map((note) => (note.id === noteId ? edited : note)));
+          await persistNote(noteId);
+        }
+        return;
       }
-
-      markFailed(noteId, false);
-      if (theirs) {
-        setNotes((prev) => prev.map((note) => (note.id === noteId ? theirs : note)));
-        setSaved((prev) => ({ ...prev, [noteId]: theirs.updatedAt }));
-      } else {
-        // Deleted in the other window: this window's copy stays, unsaved, to keep or delete.
-        setSaved((prev) => {
-          const next = { ...prev };
-          delete next[noteId];
-          return next;
-        });
-      }
+      const { updatedAt } = await proposeMerge(noteId, merged, base);
+      adopt({ ...theirs, ...merged, updatedAt });
     },
-    [conflict, markFailed, persistNote],
+    [incoming, adopt, persistNote],
   );
+
+  // The note being written, whose text incoming changes leave alone. Leaving a note lets the
+  // changes it held in, unless it has edits of its own.
+  const holdNote = useCallback(
+    (id: string | null) => {
+      if (holdRef.current === id) return;
+      holdRef.current = id;
+      void reload().catch(() => undefined);
+    },
+    [reload],
+  );
+
+  // The stored edit time this window's copy of a note was made on, if it was ever saved.
+  const savedAt = useCallback((id: string): number | undefined => savedRef.current[id], []);
+
+  const setUnderReview = useCallback((ids: ReadonlySet<string>) => {
+    underReviewRef.current = ids;
+  }, []);
 
   const saveStateOf = useCallback(
     (note: Note): SaveState => {
@@ -427,8 +469,13 @@ export function useNotes() {
     saveStateOf,
     saveFailure,
     dismissSaveFailure,
-    conflict,
-    resolveConflict,
+    incoming,
+    resolveIncoming,
+    adopt,
+    holdNote,
+    setUnderReview,
+    savedAt,
+    saveAll,
     offlineCopyFailed,
   };
 }

@@ -93,6 +93,9 @@ export async function startApi(name: string, overrides: Partial<AppConfig> = {})
     spellUrl: "http://127.0.0.1:9",
     whisperUrl: "http://127.0.0.1:9",
     devOrigins: ["http://localhost:5173"],
+    shareHosts: [],
+    // The connector isn't started by the harness; the sync tests start their own.
+    sync: { port: 0, address: "", intervalMs: 200 },
     publicDir: null,
     ...overrides,
   };

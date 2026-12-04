@@ -42,6 +42,11 @@
   --border-input: #727d88;
   --focus: #e3b863;
   --flag: #e07b6a;
+  /* The merge review: text an incoming version adds, and text it takes out. */
+  --diff-add: rgba(110, 190, 120, 0.22);
+  --diff-add-text: #a6dcae;
+  --diff-del: rgba(224, 123, 106, 0.2);
+  --diff-del-text: #f0aa9d;
   --scrim: rgba(6, 8, 10, 0.6);
   --shadow-overlay: 0 18px 48px rgba(0, 0, 0, 0.45);
   /* Find: body text keeps 8:1 on a match and 5.4:1 on the current one. */
@@ -72,6 +77,10 @@
   --border-input: #767c82;
   --focus: #7d5e16;
   --flag: #c0392b;
+  --diff-add: rgba(46, 125, 50, 0.14);
+  --diff-add-text: #1e5e22;
+  --diff-del: rgba(192, 57, 43, 0.12);
+  --diff-del-text: #8e2a1f;
   --scrim: rgba(16, 18, 20, 0.35);
   --shadow-overlay: 0 18px 48px rgba(16, 18, 20, 0.18);
   /* Find: body text keeps 12:1 on a match and 11:1 on the current one. */

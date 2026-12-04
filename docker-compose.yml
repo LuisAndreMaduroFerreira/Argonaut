@@ -90,7 +90,12 @@ services:
       SETTINGS_FILE: ${SETTINGS_FILE:-}
       SPELL_URL: http://argonaut-spell:8790
       WHISPER_URL: http://argonaut-whisper:8792
-    # This PC only: the API has no sign-in, so it must not be reachable from the network.
+      # Sharing with the second machine (scripts/share-windows.ps1 sets it in .env): this PC's
+      # Tailscale name, where the browser version signs in. Unset, nothing from outside this PC
+      # is let in.
+      SHARE_HOST: ${SHARE_HOST:-}
+    # This PC only: the API has no sign-in, so it must not be reachable from the network. The
+    # second machine comes in through Tailscale Serve, which runs here and forwards to these.
     ports:
       - "127.0.0.1:8787:8787"
       - "[::1]:8787:8787"

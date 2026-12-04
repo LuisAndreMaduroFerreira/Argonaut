@@ -161,3 +161,9 @@
     opacity: 0;
   }
 }
+
+/* Incoming changes to review: the pop-up waits for its Review button, not a click anywhere. */
+.toast-review {
+  cursor: default;
+  border-left-color: var(--gold);
+}

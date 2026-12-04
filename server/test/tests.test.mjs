@@ -135,3 +135,69 @@ test("tests: import, the checks on a file, attempts and deletion", async (t) => 
   assert.equal((await call("POST", `/api/tests/${summary.id}/attempts`, { responses })).status, 404);
   ok("deleting archives the test; it can't be opened or scored afterwards");
 });
+
+test("tests: code questions, answered by writing code", async (t) => {
+  const ok = (label) => t.diagnostic(label);
+  const solution = "fn double(x: i32) -> i32 {\n    x * 2\n}";
+
+  let res = await call("POST", "/api/tests/import", {
+    title: "Rust by hand",
+    questions: [
+      {
+        type: "code",
+        question: "Write `double`.",
+        starter: "\n\nfn double(x: i32) -> i32 {\n    \n}\n\n",
+        answer: [`\n${solution}\n`, "fn double(x: i32) -> i32 { x + x }"],
+        checks: ["-> i32"],
+        explanation: "Multiplying or adding, both double.",
+      },
+      { type: "snippet", language: "Python", question: "Return one.", answer: "    return 1" },
+      { question: "Plain open", answer: "yes" },
+    ],
+  });
+  assert.equal(res.status, 201);
+  const summary = res.data.tests.find((entry) => entry.title === "Rust by hand");
+  assert.equal(summary.codeCount, 2);
+  assert.equal(summary.openCount, 1);
+  const detail = (await call("GET", `/api/tests/${summary.id}`)).data;
+  assert.deepEqual(detail.questions[0], {
+    type: "code",
+    question: "Write `double`.",
+    language: "rust",
+    starter: "fn double(x: i32) -> i32 {\n    \n}",
+    answer: [solution, "fn double(x: i32) -> i32 { x + x }"],
+    checks: ["-> i32"],
+    explanation: "Multiplying or adding, both double.",
+  });
+  assert.equal(detail.questions[1].language, "python");
+  assert.equal(detail.questions[1].answer[0], "    return 1");
+  assert.deepEqual(detail.questions[1].checks, []);
+  ok("a code question keeps its layout and its indentation; language defaults to rust");
+
+  res = await call("POST", "/api/tests/import", {
+    title: "Broken code",
+    questions: [
+      { type: "code", question: "Options?", options: ["a", "b"], answer: "a" },
+      { type: "code", question: "Unmet check", answer: "fn f() {}", checks: ["-> u8"] },
+      { type: "code", question: "Checks not a list", answer: "fn f() {}", checks: "fn" },
+      { type: "code", question: "Too long", answer: "x".repeat(4001) },
+    ],
+  });
+  assert.equal(res.status, 400);
+  const lines = res.data.error.split("\n");
+  assert.equal(lines[0], 'Test "Broken code", question 1: a code question can\'t have options');
+  assert.equal(lines[1], 'Test "Broken code", question 2: no solution contains the check "-> u8"');
+  assert.equal(lines[2], 'Test "Broken code", question 3: "checks" must be a list');
+  assert.equal(lines[3], 'Test "Broken code", question 4: "answer" is longer than 4000 characters');
+  ok("a code question's checks must match a solution; options and overlong code are refused");
+
+  res = await call("POST", `/api/tests/${summary.id}/attempts`, {
+    responses: [
+      { question: 0, given: "fn double(x: i32) -> i32 {\n    x << 1\n}", correct: true },
+      { question: 1, given: "return 1", correct: false },
+      { question: 2, given: "yes", correct: true },
+    ],
+  });
+  assert.equal(res.status, 201);
+  ok("an attempt keeps the code written as the answer");
+});

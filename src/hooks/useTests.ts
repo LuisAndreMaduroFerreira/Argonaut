@@ -1,3 +1,4 @@
+import { TABLES } from "../lib/liveUpdates";
 import { useCallback } from "react";
 import type { GenerateOptions, TestFolder, TestSummary } from "../types";
 import {
@@ -26,7 +27,7 @@ const loadTests = async (): Promise<TestsData> => {
 // The tests and their folders, shared by the Tests tab and the sidebar's Tests section. Each
 // change goes through here and answers with the lists, which replace these, as with papers.
 export function useTests() {
-  const { data, error, setData, refresh } = useResource(loadTests, { failure: "Failed to load tests" });
+  const { data, error, setData, refresh } = useResource(loadTests, { failure: "Failed to load tests", live: TABLES.tests, cacheKey: "argonaut.tests" });
 
   const setTests = useCallback(
     (tests: TestSummary[]) => setData((prev) => ({ tests, folders: prev?.folders ?? [] })),

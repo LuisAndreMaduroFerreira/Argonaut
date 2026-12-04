@@ -1,3 +1,4 @@
+import { TABLES } from "../lib/liveUpdates";
 import {
   createContext,
   useCallback,
@@ -43,6 +44,8 @@ export function MissionsProvider({ children }: { children: ReactNode }) {
   // Periods roll over while the app sits open, so the board is fetched again on focus.
   const { data: board, error: boardError, setData: setBoard, refresh } = useResource(fetchBoard, {
     failure: "Failed to load tasks",
+    live: TABLES.missions,
+    cacheKey: "argonaut.board",
   });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const briefedRef = useRef(false);
