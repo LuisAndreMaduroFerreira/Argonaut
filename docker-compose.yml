@@ -94,11 +94,18 @@ services:
       # Tailscale name, where the browser version signs in. Unset, nothing from outside this PC
       # is let in.
       SHARE_HOST: ${SHARE_HOST:-}
-    # This PC only: the API has no sign-in, so it must not be reachable from the network. The
-    # second machine comes in through Tailscale Serve, which runs here and forwards to these.
+      # The sync connector, where paired peers exchange notes (mutual TLS, pinned certificates).
+      # SYNC_ADDRESS is the address this machine tells its peers, like 192.168.1.10:8795.
+      SYNC_PORT: 8795
+      SYNC_ADDRESS: ${SYNC_ADDRESS:-}
+    # The app and API: this PC only. The API has no sign-in, so it must not be reachable from the
+    # network (the browser version comes in through Tailscale Serve, which runs here).
+    # The sync connector: on SYNC_BIND, this machine's address on the local network. Unset, it
+    # stays on this PC, so nothing is exposed by accident. It only talks to paired peers.
     ports:
       - "127.0.0.1:8787:8787"
       - "[::1]:8787:8787"
+      - "${SYNC_BIND:-127.0.0.1}:8795:8795"
     depends_on:
       argonaut-db:
         condition: service_healthy

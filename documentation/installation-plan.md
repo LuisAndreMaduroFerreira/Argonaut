@@ -36,7 +36,8 @@ flowchart LR
 | Connector, pairing, catch-up, images and PDFs | Built and tested; running inside the Windows container, **not yet reachable from the network** |
 | Merge review, pop-ups, badges, Settings › Peers | Built, tested, browser-checked with two test peers |
 | Ubuntu standby (`share-windows.ps1`, `share-database.ps1`, replication) | Never set up on this PC: no replication slot, no Tailscale Serve. Nothing to undo here |
-| Publishing port 8795, firewall rules, peer-mode install on Ubuntu | **To do**: the script changes in [step 6](#6-script-changes-to-make) |
+| Publishing port 8795 (`docker-compose.yml`, `.env.example`) | **Done** (2026-12-05): set `SYNC_ADDRESS` and `SYNC_BIND` in `.env` |
+| Firewall rules, peer-mode install on Ubuntu | **To do**: the rest of the script changes in [step 6](#6-script-changes-to-make); until then, do those steps by hand |
 
 ## 1. Before you start
 
@@ -148,12 +149,12 @@ reachable from the one typing it.
 
 ## 6. Script changes to make
 
-This is phase 6 of the sync plan. None of it is built yet.
+This is phase 6 of the sync plan. The first two rows are done; the rest isn't built yet.
 
 | File | Change |
 |---|---|
-| `docker-compose.yml` | `argonaut-api` publishes `${SYNC_BIND:-127.0.0.1}:8795:8795` and passes `SYNC_PORT`, `SYNC_ADDRESS`. Unset, the connector stays on the machine itself, so nothing is exposed by accident. Update the comment about Tailscale Serve |
-| `.env.example` | `SYNC_ADDRESS`, `SYNC_BIND`, with what each is for |
+| `docker-compose.yml` | **Done.** `argonaut-api` publishes `${SYNC_BIND:-127.0.0.1}:8795:8795` and passes `SYNC_PORT`, `SYNC_ADDRESS`. Unset, the connector stays on the machine itself, so nothing is exposed by accident. Update the comment about Tailscale Serve |
+| `.env.example` | **Done.** `SYNC_ADDRESS`, `SYNC_BIND`, with what each is for |
 | `scripts/install.ps1` | Ask for the LAN address (offer the one Windows reports for the Private network), write both settings, add the firewall rule; `-NoPeers` skips all of it |
 | `linux/install.sh` | A `--peer` mode as in [section 3](#3-ubuntu); the current standby steps (Tailscale, replication, `ubuntu.env`) go |
 | `linux/argonaut.sh` | Opens `http://localhost:8787` instead of the Windows PC's Tailscale name |

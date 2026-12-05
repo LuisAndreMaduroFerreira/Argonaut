@@ -300,6 +300,8 @@ committed.
 | `POSTGRES_PASSWORD` | The database password, read only when the database is first created (default `argonaut`) |
 | `SHARE_HOST` | Sharing with the second machine: this PC's Tailscale name, where the browser version signs in. Set by `scripts\share-windows.ps1`; without it, nothing from outside this PC gets in. The sign-in password lives in the database, as a hash (`scripts\set-password.ps1`) |
 | `REPLICATION_PASSWORD` | The password the second machine's live copy uses. Set by `scripts\share-windows.ps1` |
+| `SYNC_ADDRESS` | Sync between peers: the address this machine tells its peers, like `192.168.1.10:8795`. See [documentation/installation-plan.md](documentation/installation-plan.md) |
+| `SYNC_BIND` | Sync between peers: the local-network address port 8795 is published on. Unset, the connector stays on this machine |
 | `VITE_API_BASE_URL` | Development only: where the Vite dev server finds the API |
 
 ## Everyday commands
