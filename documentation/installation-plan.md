@@ -123,6 +123,9 @@ flowchart LR
 
 ## 4. Pairing
 
+The full routine, step by step for each machine and with the API calls a coding agent can run,
+is in [pairing.md](pairing.md). In short:
+
 1. On the **Windows PC**: sidebar › **Peers** › **Show a code**. The code works once, for
    10 minutes.
 2. On **Ubuntu**: sidebar › **Peers** › *Other PC's address* `192.168.1.10:8795`, *Its code*,

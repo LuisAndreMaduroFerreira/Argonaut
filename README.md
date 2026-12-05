@@ -158,8 +158,11 @@ Windows window's). Everything else works as on Windows.
 
 > **Changing.** Argonaut is moving to machines that share notes as equal peers, each with its own
 > database. Migration `0006_sync.sql` and the peer connector are already in; the install steps
-> are in [documentation/installation-plan.md](documentation/installation-plan.md). Until those
-> script changes land, the Tailscale set-up below is how it works.
+> are in [documentation/installation-plan.md](documentation/installation-plan.md).
+> Until those script changes land, the Tailscale set-up below is how it works.
+>
+> To pair two machines as peers, follow [documentation/pairing.md](documentation/pairing.md); a
+> Claude Code agent on either machine does its side with the `argonaut-pairing` skill.
 
 The Windows PC stays the main one. A second machine running Ubuntu shares its notes, privately,
 through [Tailscale](https://tailscale.com):
