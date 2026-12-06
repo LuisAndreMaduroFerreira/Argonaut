@@ -14,6 +14,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -87,6 +88,79 @@ namespace Argonaut
         public string Details { get; private set; }
     }
 
+    // With SYNC_AUTO=1 in .env, each start finds this PC's address on the local network and
+    // writes it to SYNC_ADDRESS and SYNC_BIND before the services start, so the sync connector
+    // follows the PC when the router hands it a new address (documentation/pairing.md). Peers
+    // learn the new address the next time this PC connects to them. Without a local network the
+    // connector stays on this PC (127.0.0.1), so the app still starts.
+    internal static class SyncAddress
+    {
+        private const string DefaultPort = "8795";
+
+        // The address written, or null when SYNC_AUTO is off or .env is missing.
+        public static string Refresh(string projectDir)
+        {
+            string envFile = Path.Combine(projectDir, ".env");
+            if (!File.Exists(envFile)) return null;
+            var lines = new List<string>(File.ReadAllLines(envFile));
+            string auto = Value(lines, "SYNC_AUTO");
+            if (auto != "1" && !string.Equals(auto, "true", StringComparison.OrdinalIgnoreCase)) return null;
+
+            string port = DefaultPort;
+            string current = Value(lines, "SYNC_ADDRESS") ?? "";
+            int colon = current.LastIndexOf(':');
+            if (colon >= 0 && colon < current.Length - 1) port = current.Substring(colon + 1);
+
+            IPAddress lan = LocalNetworkAddress();
+            string bind = lan != null ? lan.ToString() : "127.0.0.1";
+            string address = lan != null ? bind + ":" + port : "";
+            if (Value(lines, "SYNC_BIND") == bind && current == address) return lan != null ? address : "this PC only (no local network)";
+
+            lines.RemoveAll(line => line.StartsWith("SYNC_ADDRESS=") || line.StartsWith("SYNC_BIND="));
+            lines.Add("SYNC_ADDRESS=" + address);
+            lines.Add("SYNC_BIND=" + bind);
+            File.WriteAllLines(envFile, lines.ToArray(), new UTF8Encoding(false));
+            return lan != null ? address : "this PC only (no local network)";
+        }
+
+        private static string Value(List<string> lines, string key)
+        {
+            string prefix = key + "=";
+            string found = null;
+            foreach (string line in lines)
+            {
+                if (line.StartsWith(prefix)) found = line.Substring(prefix.Length).Trim().Trim('"');
+            }
+            return found;
+        }
+
+        // The address the PC would send internet traffic from (a UDP "connect" sends nothing),
+        // kept only when it's a private local-network one: not a VPN's, not link-local.
+        private static IPAddress LocalNetworkAddress()
+        {
+            try
+            {
+                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+                {
+                    socket.Connect(new IPEndPoint(IPAddress.Parse("1.1.1.1"), 53));
+                    IPAddress address = ((IPEndPoint)socket.LocalEndPoint).Address;
+                    return IsPrivate(address) ? address : null;
+                }
+            }
+            catch (SocketException)
+            {
+                return null;
+            }
+        }
+
+        private static bool IsPrivate(IPAddress address)
+        {
+            byte[] b = address.GetAddressBytes();
+            return b.Length == 4
+                && (b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168));
+        }
+    }
+
     internal sealed class Launcher
     {
         public const string AppUrl = "http://localhost:8787/";
@@ -127,6 +201,9 @@ namespace Argonaut
                 }
 
                 EnsureDockerEngine(docker);
+
+                string peerAddress = SyncAddress.Refresh(projectDir);
+                if (peerAddress != null) _splash.SetStatus("Checking this PC's address…", "Peers reach it at " + peerAddress);
 
                 _splash.SetStatus("Starting Argonaut's services…", "docker compose up");
                 // --build keeps the running app in step with the source; unchanged layers come from cache.

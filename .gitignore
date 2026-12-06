@@ -26,3 +26,6 @@ generated-tests/
 
 # The built web app, when the API is run outside Docker (README: own PostgreSQL)
 server/public/
+
+# Python bytecode, written when launcher/argonaut.py runs
+__pycache__/
