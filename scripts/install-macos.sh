@@ -93,20 +93,24 @@ else
         read -r -s -p '  AI assistant key (LLM_API_KEY), or Enter to skip for now: ' llm_api_key || true
         echo
     fi
-    umask 077  # the file holds the key and the database password
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            LLM_API_KEY=*) printf 'LLM_API_KEY=%s\n' "$llm_api_key" ;;
-            SETTINGS_FILE=*) printf 'SETTINGS_FILE=%s\n' "$env_file" ;;
-            *) printf '%s\n' "$line" ;;
-        esac
-    done < "$root/.env.example" > "$env_file"
-    # The database password is only read when the database is first created, so a new install
-    # gets a random one; an existing database keeps the one it was made with.
-    if [ "$new_database" = 1 ]; then
-        password="$(head -c 24 /dev/urandom | base64 | tr -d '+/=\n')"
-        printf '\n# The database password, set when the database was first created. Keep it with the backups.\nPOSTGRES_PASSWORD=%s\n' "$password" >> "$env_file"
-    fi
+    # In a subshell, so the private umask (the file holds the key and the database password)
+    # applies to .env only, not to the app made below.
+    (
+        umask 077
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                LLM_API_KEY=*) printf 'LLM_API_KEY=%s\n' "$llm_api_key" ;;
+                SETTINGS_FILE=*) printf 'SETTINGS_FILE=%s\n' "$env_file" ;;
+                *) printf '%s\n' "$line" ;;
+            esac
+        done < "$root/.env.example" > "$env_file"
+        # The database password is only read when the database is first created, so a new
+        # install gets a random one; an existing database keeps the one it was made with.
+        if [ "$new_database" = 1 ]; then
+            password="$(head -c 24 /dev/urandom | base64 | tr -d '+/=\n')"
+            printf '\n# The database password, set when the database was first created. Keep it with the backups.\nPOSTGRES_PASSWORD=%s\n' "$password" >> "$env_file"
+        fi
+    )
     echo "  Wrote $env_file"
 fi
 
@@ -142,32 +146,31 @@ if [ "$no_app" = 0 ]; then
             || fail "$app exists and wasn't made by this script; move it away, or run this with --no-app."
         rm -rf "$app"
     fi
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    mkdir -p "$(dirname "$app")"
 
     # The app is a thin wrapper: it runs the launcher in this folder, so a git pull updates it.
-    cat > "$app/Contents/MacOS/Argonaut" <<EOF
-#!/bin/bash
-ARGONAUT_FROM_APP=1 exec /bin/bash $(printf '%q' "$launcher") "\$@"
-EOF
-    chmod +x "$app/Contents/MacOS/Argonaut"
+    # It's an AppleScript applet, not a shell script in a bundle: macOS won't let a script app
+    # ask for access to a protected folder like ~/Documents (it denies it without asking), while
+    # an applet gets the usual "would like to access files in your Documents folder" prompt.
+    # The launcher runs in the background, so the applet quits at once and the launcher reports
+    # through notifications.
+    launcher_as="${launcher//\\/\\\\}"
+    launcher_as="${launcher_as//\"/\\\"}"
+    osacompile -o "$app" -e "do shell script \"ARGONAUT_FROM_APP=1 /bin/bash \" & quoted form of \"$launcher_as\" & \" > /dev/null 2>&1 &\"" \
+        || fail "Making the Argonaut app failed (osacompile)."
 
-    cat > "$app/Contents/Info.plist" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key><string>Argonaut</string>
-    <key>CFBundleDisplayName</key><string>Argonaut</string>
-    <key>CFBundleIdentifier</key><string>app.argonaut.Argonaut.launcher</string>
-    <key>CFBundleExecutable</key><string>Argonaut</string>
-    <key>CFBundleIconFile</key><string>argonaut</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>LSMinimumSystemVersion</key><string>12.0</string>
-    <key>LSUIElement</key><true/>
-</dict>
-</plist>
-EOF
+    plist="$app/Contents/Info.plist"
+    access='Argonaut starts its services from the Argonaut project folder, and needs to read it.'
+    /usr/libexec/PlistBuddy \
+        -c 'Add :CFBundleIdentifier string app.argonaut.Argonaut.launcher' \
+        -c 'Add :CFBundleShortVersionString string 0.1.0' "$plist" >/dev/null
+    for key in NSDocumentsFolderUsageDescription NSDesktopFolderUsageDescription NSDownloadsFolderUsageDescription; do
+        /usr/libexec/PlistBuddy -c "Delete :$key" "$plist" >/dev/null 2>&1 || true
+        /usr/libexec/PlistBuddy -c "Add :$key string $access" "$plist" >/dev/null
+    done
+    # Our icon in place of the applet's: drop the asset catalog's icon so applet.icns is used.
+    /usr/libexec/PlistBuddy -c 'Delete :CFBundleIconName' "$plist" >/dev/null 2>&1 || true
+    rm -f "$app/Contents/Resources/Assets.car"
 
     # The icon, from the 256 px PNG, with the tools macOS ships.
     iconset="$(mktemp -d)/argonaut.iconset"
@@ -179,12 +182,19 @@ EOF
             sips -z "$double" "$double" "$icon_png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
         fi
     done
-    iconutil -c icns "$iconset" -o "$app/Contents/Resources/argonaut.icns" \
-        || echo '  (The icon could not be made; the app works without it.)'
+    iconutil -c icns "$iconset" -o "$app/Contents/Resources/applet.icns" \
+        || echo '  (The icon could not be made; the app keeps the applet icon.)'
     rm -rf "$(dirname "$iconset")"
+
+    # Signed for this Mac only (ad hoc): recent macOS won't open an app whose signature doesn't
+    # match its contents, and the edits above changed them.
+    codesign --force --deep --sign - "$app" >/dev/null 2>&1 \
+        || fail "Signing the Argonaut app failed (codesign --sign -)."
     touch "$app"  # Finder picks up the new icon
 
     echo "  App: $app"
+    echo '  The first time it opens, macOS asks to let Argonaut access the folder this project is'
+    echo '  in (Documents, for example): click Allow. Reinstalling the app asks again.'
 fi
 
 step 'Done'
