@@ -130,6 +130,73 @@ nothing leaves the machine. Use a **fixed** address: reserve it in the router's 
    Invoke-RestMethod -Method Patch http://localhost:8787/api/sync/self -ContentType 'application/json' -Body '{"name":"Windows"}'
    ```
 
+### A-macOS (Terminal, in the repository folder)
+
+Argonaut installed with `scripts/install-macos.sh`, Docker Desktop running. Like Ubuntu, a Mac
+starts empty and normally **joins** (section D).
+
+1. **Get the code** and check it publishes port 8795:
+
+   ```bash
+   git pull
+   grep -n SYNC_BIND docker-compose.yml        # must print lines
+   ```
+
+2. **Find this Mac's local-network address** (the interface of the default route):
+
+   ```bash
+   ipconfig getifaddr "$(route -n get default | awk '/interface:/{print $2}')"
+   ```
+
+   Confirm it with the person. Below it's `<MAC_IP>`.
+
+3. **Set it in `.env`** (ask first; this keeps every other line; macOS `sed` needs `-i ''`):
+
+   ```bash
+   ip=<MAC_IP>
+   sed -i '' '/^SYNC_ADDRESS=/d; /^SYNC_BIND=/d' .env
+   printf 'SYNC_ADDRESS=%s:8795\nSYNC_BIND=%s\n' "$ip" "$ip" >> .env
+   grep '^SYNC_' .env
+   ```
+
+4. **Let peers in.** The macOS firewall allows or blocks apps, not ports or subnets. Check it:
+
+   ```bash
+   /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate
+   ```
+
+   If it's off, there's nothing to do (`SYNC_BIND` already keeps the port on the local-network
+   address). If it's on, the first peer connection makes macOS ask whether Docker may accept
+   incoming connections: the person clicks **Allow**. To allow it beforehand, the person runs, in
+   their own terminal:
+
+   ```bash
+   sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add /Applications/Docker.app/Contents/MacOS/com.docker.backend
+   sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp /Applications/Docker.app/Contents/MacOS/com.docker.backend
+   ```
+
+5. **Restart the API:**
+
+   ```bash
+   docker compose up -d argonaut-api
+   ```
+
+6. **Check:**
+
+   ```bash
+   docker port argonaut-api                                    # 8795/tcp -> <MAC_IP>:8795
+   curl -s localhost:8787/api/sync | grep -o '"address":"[^"]*"'
+   ```
+
+7. **Name this machine** (ask the person; default `Mac`):
+
+   ```bash
+   curl -s -X PATCH localhost:8787/api/sync/self -H 'Content-Type: application/json' -d '{"name":"Mac"}' >/dev/null
+   ```
+
+Sections B to E: the Mac uses the Ubuntu commands (bash and `curl`). In E, where they pipe into
+`python3`, that needs the Command Line Developer Tools on a Mac (`xcode-select --install`).
+
 ### A-Ubuntu (bash, in the repository folder)
 
 1. **Get the code** and check it publishes port 8795:
@@ -289,5 +356,6 @@ and it can't connect until paired anew; nothing it already sent is removed.
 |---|---|---|---|
 | Ubuntu | `192.168.1.124` (by DHCP: reserve it) | Yes, 2026-12-05, named `Ubuntu`, except the `ufw` rule (A4) | Not yet |
 | Windows | to fill in | Not yet | Not yet |
+| Mac | to fill in | Not yet | Not yet |
 
 Update this table when a step is done.

@@ -2,7 +2,7 @@
 
 ![Argonaut in dark mode: the sidebar with Notes, Works, Papers, Tests and Agent Skills, a new note open in the editor, and the Assistant panel on the right](documentation/images/argonaut.webp)
 
-A voice-first knowledge vault for Windows and Ubuntu: notes in Markdown with `[[wikilinks]]`, books
+A voice-first knowledge vault for Windows, Ubuntu and macOS: notes in Markdown with `[[wikilinks]]`, books
 written a page at a time, PDF papers, self-tests with scores and weekly missions, daily
 tasks, and an AI assistant you can talk to. It runs on your own PC, in its own window, with
 your data in a local PostgreSQL database.
@@ -48,9 +48,9 @@ flowchart LR
 | `server/` | The API and web server: Node 24, Express, `pg`; schema changes in `server/migrations/` |
 | `spell/` | The spell-check service (hunspell dictionaries) |
 | `whisper/` | The speech-recognition service: whisper.cpp v1.9.5 with the multilingual `base` model |
-| `launcher/` | `Argonaut.exe` (Windows, WebView2) and `argonaut.py` (Linux, GTK and WebKitGTK): start Docker and the containers, then show the app in its own window |
+| `launcher/` | `Argonaut.exe` (Windows, WebView2), `argonaut.py` (Linux, GTK and WebKitGTK) and `argonaut-macos.sh` (macOS, Chrome app mode or the default browser): start Docker and the containers, then show the app |
 | `database/` | The schema as one SQL file, and scripts to install it on your own PostgreSQL |
-| `scripts/` | The installers: `install.ps1` (Windows) and `install.sh` (Ubuntu) |
+| `scripts/` | The installers: `install.ps1` (Windows), `install.sh` (Ubuntu) and `install-macos.sh` (macOS) |
 | `docker-compose.yml` | The four containers, bound to this PC only (127.0.0.1 and ::1) |
 
 The ports are only reachable from the PC itself: the API has no sign-in, so it must never be
@@ -58,7 +58,7 @@ exposed to a network.
 
 ## Requirements on Windows
 
-For Ubuntu, see [Install on Ubuntu](#install-on-ubuntu).
+For Ubuntu, see [Install on Ubuntu](#install-on-ubuntu); for a Mac, [Install on macOS](#install-on-macos).
 
 - Windows 10 or 11, 64-bit
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) with the WSL 2 backend
@@ -153,6 +153,46 @@ menu, stops the containers; closing the window leaves them running, as on Window
 For now the Linux window has no voice input (it offers the page no microphone) and no
 read-aloud (WebKitGTK has no voices), and there's no **Add desktop icon** button (that's the
 Windows window's). Everything else works as on Windows.
+
+## Install on macOS
+
+Runs Argonaut on a Mac on its own, with its own database; to share notes with another machine,
+pair them as peers ([documentation/pairing.md](documentation/pairing.md)).
+
+Needs macOS 12 or newer, Intel or Apple silicon, about 3 GB of disk for the images, and an
+internet connection for the first build. Install first:
+
+- [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop/) (pick the build for
+  your chip: Apple menu › About This Mac), and open it once so it finishes setting up.
+  OrbStack, or Colima with the Compose plugin, work too.
+- The Command Line Developer Tools (`xcode-select --install`), for `git`. Not needed to run
+  Argonaut, only to clone and update it.
+
+No Node.js is needed.
+
+```bash
+git clone <this repository> argonaut
+cd argonaut
+bash scripts/install-macos.sh
+```
+
+The installer checks Docker is installed and running (it starts Docker Desktop if it's down),
+writes `.env` like the Ubuntu installer (key not echoed, random `POSTGRES_PASSWORD` for a new
+database, readable only by you), builds and starts the four containers, waits for the API, and
+adds an **Argonaut** app to `~/Applications`, so it shows in Launchpad and Spotlight; drag it to
+the Dock to keep it there. Options: `--llm-api-key <key>`, `--with-starter-tasks` and `--no-app`.
+The script is safe to run again.
+
+The Argonaut app runs `launcher/argonaut-macos.sh`: it starts Docker Desktop if needed, runs
+`docker compose up -d --build`, waits for the API (progress and errors show as macOS
+notifications and alerts), then opens the app. With Chrome, Edge, Brave or Chromium installed it
+opens in a window of its own (app mode); otherwise in the default browser, where Safari's
+**File › Add to Dock** gives it a window of its own too. Voice input and read-aloud work in
+both. `launcher/argonaut-macos.sh --stop` stops the containers; closing the window leaves them
+running. The launcher logs to `~/Library/Logs/Argonaut/launcher.log`.
+
+There's no **Add desktop icon** button on a Mac (that's the Windows window's): the installer's
+app takes its place.
 
 ## A second machine (Ubuntu)
 
@@ -313,6 +353,7 @@ committed.
 .\Argonaut.exe                       # start everything and open the window
 .\Argonaut.exe --stop                # stop the containers
 launcher/argonaut.py [--stop]        # the same on Linux
+launcher/argonaut-macos.sh [--stop]  # the same on macOS
 docker compose ps                    # what's running
 docker compose logs -f argonaut-api  # the API's log
 
