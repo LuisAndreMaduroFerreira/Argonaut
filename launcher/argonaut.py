@@ -17,9 +17,11 @@ ARGONAUT_DEVTOOLS=1 turns on the web inspector (right-click, Inspect Element).
 """
 
 import grp
+import ipaddress
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -133,6 +135,60 @@ def run_docker(docker, arguments, failure, on_line=None, timeout=20 * 60):
     process.wait()
     if process.returncode != 0:
         raise LaunchError(failure, "docker " + " ".join(arguments) + "\n\n" + "\n".join(output[-60:]))
+
+
+# --- The sync connector's address ---------------------------------------------------------------
+
+
+def local_network_address():
+    """The address this machine would send internet traffic from (a UDP "connect" sends nothing),
+    kept only when it's a private local-network one: not a VPN's, not link-local."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("1.1.1.1", 53))
+            address = ipaddress.ip_address(probe.getsockname()[0])
+    except OSError:
+        return None
+    private = any(address in ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    return str(address) if private else None
+
+
+def refresh_sync_address():
+    """With SYNC_AUTO=1 in .env, writes this machine's current local-network address to
+    SYNC_ADDRESS and SYNC_BIND before the services start, so the sync connector follows the
+    machine when the router hands it a new address (documentation/pairing.md). Peers learn it
+    the next time this machine connects to them. Without a local network the connector stays on
+    this machine (127.0.0.1), so the app still starts. Answers what was written, or None."""
+    env_file = os.path.join(ROOT, ".env")
+    try:
+        with open(env_file, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+
+    def value(key):
+        found = None
+        for line in lines:
+            if line.startswith(key + "="):
+                found = line[len(key) + 1:].strip().strip('"')
+        return found
+
+    if (value("SYNC_AUTO") or "").lower() not in ("1", "true"):
+        return None
+    current = value("SYNC_ADDRESS") or ""
+    port = current.rsplit(":", 1)[1] if ":" in current and not current.endswith(":") else "8795"
+    lan = local_network_address()
+    bind = lan or "127.0.0.1"
+    address = f"{lan}:{port}" if lan else ""
+    shown = address or "this machine only (no local network)"
+    if value("SYNC_BIND") == bind and current == address:
+        return shown
+    lines = [line for line in lines if not line.startswith(("SYNC_ADDRESS=", "SYNC_BIND="))]
+    lines += [f"SYNC_ADDRESS={address}", f"SYNC_BIND={bind}"]
+    with open(env_file, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+    log(f"sync address: {shown}")
+    return shown
 
 
 def healthy():
@@ -324,6 +380,9 @@ def main_window():
                 docker = find_docker()
                 status("Checking Docker…")
                 ensure_engine(docker)
+                peers = refresh_sync_address()
+                if peers:
+                    status("Checking this machine's address…", "Peers reach it at " + peers)
                 # Rebuilds only what changed, so this is quick after the first time.
                 status("Starting Argonaut's services…", "docker compose up")
                 run_docker(docker, ["compose", "up", "-d", "--build"],

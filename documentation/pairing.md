@@ -61,7 +61,14 @@ Both go in `.env` on each machine (see [.env.example](../.env.example)):
 | `SYNC_BIND` | `<this machine's LAN IP>` | The one address port 8795 is published on |
 
 `docker-compose.yml` publishes `${SYNC_BIND:-127.0.0.1}:8795:8795`, so with `SYNC_BIND` unset
-nothing leaves the machine. Use a **fixed** address: reserve it in the router's DHCP settings.
+nothing leaves the machine.
+
+**`SYNC_AUTO=1`** (recommended) makes the launcher (`Argonaut.exe`, `launcher/argonaut.py`) find
+the machine's local-network address at every start and rewrite both lines to it before the
+services start. A new address from the router then needs no edit, and peers learn it the next
+time this machine connects to them. Without a local network the connector falls back to
+`127.0.0.1`, so the app still starts. Without `SYNC_AUTO`, use a **fixed** address: reserve it
+in the router's DHCP settings.
 
 ---
 
@@ -90,8 +97,8 @@ nothing leaves the machine. Use a **fixed** address: reserve it in the router's 
 
    ```powershell
    $ip = '<WIN_IP>'
-   $lines = Get-Content .env | Where-Object { $_ -notmatch '^SYNC_(ADDRESS|BIND)=' }
-   $lines += "SYNC_ADDRESS=${ip}:8795", "SYNC_BIND=$ip"
+   $lines = Get-Content .env | Where-Object { $_ -notmatch '^SYNC_(ADDRESS|BIND|AUTO)=' }
+   $lines += 'SYNC_AUTO=1', "SYNC_ADDRESS=${ip}:8795", "SYNC_BIND=$ip"
    # UTF-8 without a byte-order mark, in Windows PowerShell 5 and PowerShell 7 alike
    [IO.File]::WriteAllLines((Resolve-Path .env), [string[]]$lines, (New-Object Text.UTF8Encoding $false))
    Select-String -Path .env -Pattern '^SYNC_'
@@ -151,8 +158,8 @@ nothing leaves the machine. Use a **fixed** address: reserve it in the router's 
 
    ```bash
    ip=<UBU_IP>
-   sed -i '/^SYNC_ADDRESS=/d; /^SYNC_BIND=/d' .env
-   printf 'SYNC_ADDRESS=%s:8795\nSYNC_BIND=%s\n' "$ip" "$ip" >> .env
+   sed -i '/^SYNC_ADDRESS=/d; /^SYNC_BIND=/d; /^SYNC_AUTO=/d' .env
+   printf 'SYNC_AUTO=1\nSYNC_ADDRESS=%s:8795\nSYNC_BIND=%s\n' "$ip" "$ip" >> .env
    grep '^SYNC_' .env
    ```
 
@@ -198,8 +205,9 @@ curl -sk -o /dev/null -w '%{http_code}\n' --max-time 5 https://<WIN_IP>:8795/syn
 ```
 
 ```powershell
-# On Windows (curl.exe ships with Windows 10 and 11)
-curl.exe -sk -o NUL -w "%{http_code}`n" --max-time 5 https://<UBU_IP>:8795/sync/heads
+# On Windows. Not curl.exe: Windows' TLS (Schannel) can't handle the connector's Ed25519
+# certificates and fails with exit code 35. Node, which the connector itself uses, can.
+node -e "require('https').get({host:'<UBU_IP>',port:8795,path:'/sync/heads',rejectUnauthorized:false,timeout:5000},r=>console.log(r.statusCode)).on('error',e=>console.log(e.code))"
 ```
 
 Only the direction from the joining machine to the one showing the code is needed to pair; both
@@ -270,6 +278,7 @@ other shows it. The fuller list of checks is in
 
 | What you see | Likely cause | What to do |
 |---|---|---|
+| `curl.exe` on Windows fails with exit code 35 | Schannel can't do Ed25519 | Use the `node` check in step B |
 | Step B gives `000` / timeout | Port not published, or a firewall | `docker port argonaut-api` shows `8795/tcp -> <IP>:8795`? Windows network **Private** and the rule present? `ufw status` on Ubuntu lists 8795? |
 | `docker port` shows `127.0.0.1:8795` | `SYNC_BIND` not read | Check `.env`, then `docker compose up -d argonaut-api` |
 | "That code isn't right, or has expired" | Typo, older than 10 minutes, or 5 wrong tries | Show a new code (C) and join again (D) |
@@ -288,6 +297,6 @@ and it can't connect until paired anew; nothing it already sent is removed.
 | Machine | Address | Prepared (A) | Paired |
 |---|---|---|---|
 | Ubuntu | `192.168.1.124` (by DHCP: reserve it) | Yes, 2026-12-05, named `Ubuntu`, except the `ufw` rule (A4) | Not yet |
-| Windows | to fill in | Not yet | Not yet |
+| Windows | `192.168.1.116` (Ethernet; `SYNC_AUTO=1` keeps it current) | Yes, 2026-12-05, named `Argonaut-Windows`; network set to Private, firewall rule `Argonaut peers` added; reaches Ubuntu's connector (401) | Not yet |
 
 Update this table when a step is done.
