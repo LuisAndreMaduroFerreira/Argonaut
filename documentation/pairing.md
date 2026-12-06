@@ -63,7 +63,7 @@ Both go in `.env` on each machine (see [.env.example](../.env.example)):
 `docker-compose.yml` publishes `${SYNC_BIND:-127.0.0.1}:8795:8795`, so with `SYNC_BIND` unset
 nothing leaves the machine.
 
-**`SYNC_AUTO=1`** (recommended) makes the launcher (`Argonaut.exe`, `launcher/argonaut.py`) find
+**`SYNC_AUTO=1`** (recommended) makes the launcher (`Argonaut.exe`, `launcher/argonaut.py`, `launcher/argonaut-macos.sh`) find
 the machine's local-network address at every start and rewrite both lines to it before the
 services start. A new address from the router then needs no edit, and peers learn it the next
 time this machine connects to them. Without a local network the connector falls back to
@@ -161,8 +161,8 @@ starts empty and normally **joins** (section D).
 
    ```bash
    ip=<MAC_IP>
-   sed -i '' '/^SYNC_ADDRESS=/d; /^SYNC_BIND=/d' .env
-   printf 'SYNC_ADDRESS=%s:8795\nSYNC_BIND=%s\n' "$ip" "$ip" >> .env
+   sed -i '' '/^SYNC_ADDRESS=/d; /^SYNC_BIND=/d; /^SYNC_AUTO=/d' .env
+   printf 'SYNC_AUTO=1\nSYNC_ADDRESS=%s:8795\nSYNC_BIND=%s\n' "$ip" "$ip" >> .env
    grep '^SYNC_' .env
    ```
 

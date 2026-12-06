@@ -158,7 +158,7 @@ This is phase 6 of the sync plan. The first two rows are done; the rest isn't bu
 |---|---|
 | `docker-compose.yml` | **Done.** `argonaut-api` publishes `${SYNC_BIND:-127.0.0.1}:8795:8795` and passes `SYNC_PORT`, `SYNC_ADDRESS`. Unset, the connector stays on the machine itself, so nothing is exposed by accident. Update the comment about Tailscale Serve |
 | `.env.example` | **Done.** `SYNC_ADDRESS`, `SYNC_BIND`, with what each is for |
-| Launchers (`Launcher.cs`, `launcher/argonaut.py`) | **Done** (2026-12-05). With `SYNC_AUTO=1`, every start finds the local-network address and rewrites `SYNC_ADDRESS`/`SYNC_BIND`, so a fixed address is no longer required |
+| Launchers (`Launcher.cs`, `launcher/argonaut.py`, `launcher/argonaut-macos.sh`) | **Done** (2026-12-05; macOS 2026-12-06). With `SYNC_AUTO=1`, every start finds the local-network address and rewrites `SYNC_ADDRESS`/`SYNC_BIND`, so a fixed address is no longer required |
 | `scripts/install.ps1` | Ask for the LAN address (offer the one Windows reports for the Private network), write both settings, add the firewall rule; `-NoPeers` skips all of it |
 | `linux/install.sh` | A `--peer` mode as in [section 3](#3-ubuntu); the current standby steps (Tailscale, replication, `ubuntu.env`) go |
 | `linux/argonaut.sh` | Opens `http://localhost:8787` instead of the Windows PC's Tailscale name |

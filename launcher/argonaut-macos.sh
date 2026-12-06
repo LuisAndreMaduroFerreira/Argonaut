@@ -107,7 +107,67 @@ fi
 
 healthy() { curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null | grep -q '"ok":true'; }
 
+# --- The sync connector's address --------------------------------------------------------------
+
+# The address this Mac would send internet traffic from (the interface of its route to 1.1.1.1;
+# nothing is sent), kept only when it's a private local-network one: not a VPN's, not link-local.
+local_network_address() {
+    local interface address a b
+    interface="$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2; exit}')"
+    [ -n "$interface" ] || return 1
+    address="$(ipconfig getifaddr "$interface" 2>/dev/null)" || return 1
+    IFS=. read -r a b _ _ <<< "$address"
+    case "$a" in ''|*[!0-9]*) return 1 ;; esac
+    case "$b" in ''|*[!0-9]*) return 1 ;; esac
+    if [ "$a" = 10 ] || { [ "$a" = 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; } \
+        || { [ "$a" = 192 ] && [ "$b" = 168 ]; }; then
+        printf '%s' "$address"
+    else
+        return 1
+    fi
+}
+
+# A setting's value in .env: its last line, without surrounding spaces and quotes.
+env_value() {
+    grep -E "^$1=" "$root/.env" 2>/dev/null | tail -n 1 | sed -E "s/^$1=//; s/^[[:space:]]+//; s/[[:space:]]+\$//; s/^\"+//; s/\"+\$//"
+}
+
+# With SYNC_AUTO=1 in .env, writes this Mac's current local-network address to SYNC_ADDRESS and
+# SYNC_BIND before the services start, so the sync connector follows the Mac when the router hands
+# it a new address (documentation/pairing.md). Peers learn it the next time this Mac connects to
+# them. Without a local network the connector stays on this Mac (127.0.0.1), so the app still
+# starts. The same as launcher/argonaut.py and Argonaut.exe do.
+refresh_sync_address() {
+    local env_file="$root/.env" auto current port lan bind address shown kept
+    [ -f "$env_file" ] || return 0
+    auto="$(env_value SYNC_AUTO | tr '[:upper:]' '[:lower:]')"
+    [ "$auto" = 1 ] || [ "$auto" = true ] || return 0
+    current="$(env_value SYNC_ADDRESS)"
+    port=8795
+    case "$current" in *:?*) port="${current##*:}" ;; esac
+    if lan="$(local_network_address)"; then
+        bind="$lan"
+        address="$lan:$port"
+        shown="$address"
+    else
+        bind=127.0.0.1
+        address=''
+        shown='this machine only (no local network)'
+    fi
+    if [ "$(env_value SYNC_BIND)" = "$bind" ] && [ "$current" = "$address" ]; then
+        return 0
+    fi
+    # Rewritten in place (not replaced), so .env keeps its owner-only permissions.
+    kept="$(grep -vE '^SYNC_(ADDRESS|BIND)=' "$env_file")"
+    printf '%s\nSYNC_ADDRESS=%s\nSYNC_BIND=%s\n' "$kept" "$address" "$bind" > "$env_file" \
+        || { log "Couldn't write the sync address to $env_file"; return 0; }
+    log "sync address: $shown"
+    [ "$interactive" = 1 ] && printf 'Sync address: %s\n' "$shown"
+    return 0
+}
+
 ensure_docker
+refresh_sync_address
 
 say_status "Starting Argonaut's services… (the first start builds them, which takes several minutes)"
 log 'docker compose up -d --build'
