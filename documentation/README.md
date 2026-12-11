@@ -90,9 +90,13 @@ flowchart LR
 
 ## Sharing with a second machine
 
-The Windows PC is the main one; an Ubuntu machine shares its notes through Tailscale. The steps
-are in the repository's front page ([../README.md](../README.md#a-second-machine-ubuntu)). This
-part explains how it works.
+Machines now share notes as **equal peers**, each with its own database, over Argonaut's own
+connector (mutual TLS on port 8795, local network). The overview is in the repository's front
+page ([../README.md](../README.md#sharing-notes-between-machines)), the routine in
+[pairing.md](pairing.md), and the design (events, merge reviews, the connector) in
+[decentralised-sync-plan.md](decentralised-sync-plan.md). This part explains what the peers and
+the browser version have in common, live updates and sign-in, and the older read-only copy that
+peers replace.
 
 **Live updates.** Every table the app shows has a trigger (migration `0004`) that announces
 each change on PostgreSQL's `argonaut_changes` channel with the table's name. That happens once
@@ -106,9 +110,11 @@ per statement, and PostgreSQL sends it only when the transaction commits.
 - The stream only opens once the database is being listened to, so nothing falls in between.
 
 **Reloading never costs unsaved work** (`src/lib/notesMerge.ts`):
-- A note with unsaved edits keeps them, and keeps the saved version they started from. If the
-  other machine changed it meanwhile, saving applies the newest-wins rule above, keeping the
-  other text as "Older copy: …".
+- A note with unsaved edits keeps them, and keeps the saved version they started from. So does
+  the note being written, even without edits: nothing changes under the cursor. If the stored
+  copy moved on meanwhile, an "Incoming changes" pop-up opens the merge review
+  (`src/components/MergeReviewDialog.tsx`), which compares the texts word by word
+  (`shared/diff.ts`).
 - A reload that overlaps a save or a delete in this window is dropped and run again, so a
   stale answer can't bring back an older copy.
 
@@ -138,13 +144,15 @@ this PC.
 - A bar above the tabs says so. Notes can still be opened, written and created. Saving fails
   with a notice, and the text stays on the device, in this browser's storage, even if the
   browser is closed.
-- Once the PC answers again, the bar offers **Save all** for everything kept meanwhile, and the
-  newest-wins rule settles any note that was also changed on the PC.
+- Once the PC answers again, the bar offers **Save all** for everything kept meanwhile. A note
+  that was also changed on the PC opens the merge review, and the browser's decision counts as
+  the PC's.
 - The app itself opens without the PC too: a service worker (`public/sw.js`) keeps a copy of the
   page and its files, but none of your data. Tests, papers and missions show their last state,
   read-only. PDFs need the PC.
 
-**The live copy** is PostgreSQL's own streaming replication; no extra software is involved.
+**The live copy** (the older set-up, replaced by peers and to be removed) is PostgreSQL's own
+streaming replication; no extra software is involved.
 - `scripts/share-database.ps1` sets up the Windows side, and only adds what's missing:
   - a login that may only replicate;
   - a replication slot `ubuntu_standby`, which keeps changes for the copy while it's offline,
@@ -244,10 +252,11 @@ naming the note. This covers Ctrl+S and the save of a note just created from a l
   not just the latest one.
 
 **Two windows, or two machines, on the same note.** A save says which stored copy the window
-started from. If the note was saved elsewhere since, the newest edit wins, by when it was
-typed. There's one user, so nothing is asked. The text that lost is never thrown away: it
-becomes a note of its own, "Older copy: …", next to the original, and a notice says which
-version was kept. A note deleted elsewhere comes back if it's saved here afterwards.
+started from. If the note was saved elsewhere since, nothing is overwritten: an "Incoming
+changes" pop-up offers the **merge review**, which shows both texts word by word with each
+change preselected on the side that made it; you confirm the result, or take the other version
+as it is. Between paired machines the merge goes to the other machine to accept or change, until
+both agree. A note deleted elsewhere comes back if it's saved here afterwards.
 
 **Deleting.** A note leaves the list at once. If the database turns the delete down (the
 services are down, say), the note comes back and a notice says why.
@@ -961,7 +970,7 @@ knowledge-vault/
 │   │   ├── useTabs.ts           The tab on show, Ctrl+Tab, final views
 │   │   ├── useAppShortcuts.ts   The window-wide keys, in one listener
 │   │   ├── useNotes.ts          Notes with offline cache and sync-aware merging; filing, deleting, save conflicts
-│   │   ├── useSaveConflict.ts   Newest edit wins when a note was saved elsewhere meanwhile; the other text becomes "Older copy"
+│   │   ├── useReviews.ts        Merge reviews: incoming changes to a note kept here, and reviews between peers
 │   │   ├── useSession.tsx       Signed in or not, this PC or the browser version, and which parts of the app it gets
 │   │   ├── useResource.ts       Loading from the API, refetched on window focus and on live updates, stale answers dropped
 │   │   ├── useSearch.ts         The sidebar's search over notes and papers

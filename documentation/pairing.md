@@ -363,8 +363,8 @@ and it can't connect until paired anew; nothing it already sent is removed.
 
 | Machine | Address | Prepared (A) | Paired |
 |---|---|---|---|
-| Ubuntu | `192.168.1.124` (by DHCP: reserve it) | Yes, 2026-12-05, named `Ubuntu`, except the `ufw` rule (A4) | Not yet |
-| Windows | `192.168.1.116` (Ethernet; `SYNC_AUTO=1` keeps it current) | Yes, 2026-12-05, named `Argonaut-Windows`; network set to Private, firewall rule `Argonaut peers` added; reaches Ubuntu's connector (401) | Not yet |
+| Ubuntu | `192.168.1.124` (by DHCP: reserve it) | Yes, 2026-12-05, named `Ubuntu`, except the `ufw` rule (A4) | Yes, with Windows (last seen by Windows 2026-12-10) |
+| Windows | `192.168.1.116` (Ethernet; `SYNC_AUTO=1` keeps it current) | Yes, 2026-12-05, named `Argonaut-Windows`; network set to Private, firewall rule `Argonaut peers` added; reaches Ubuntu's connector (401) | Yes, with Ubuntu |
 | Mac | to fill in | Not yet | Not yet |
 
 Update this table when a step is done.
